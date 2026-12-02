@@ -55,7 +55,15 @@ export const useBlogPost = (slug) => {
                     throw new Error('Blog post not found')
                 }
                 
-                setPost(foundPost)
+                // Find related posts based on shared tags
+                const relatedPosts = data
+                    .filter(p => 
+                        p.slug !== slug && 
+                        p.tags.some(tag => foundPost.tags.includes(tag))
+                    )
+                    .slice(0, 2)
+                
+                setPost({ ...foundPost, relatedPosts })
                 setError(null)
             } catch (err) {
                 console.error('Error fetching blog post:', err)

@@ -2,33 +2,39 @@
   "id": "tagforge",
   "name": "TagForge",
   "tagline": "AI Pipeline cho việc tạo metadata icon tự động ở quy mô lớn",
+  "category": "Backend",
   "description": "Hệ thống AI hiệu suất cao để tạo metadata tự động từ bộ icon, có khả năng xử lý hàng triệu hình ảnh SVG/PNG trong vài giờ. Sử dụng các mô hình CLIP Interrogator, BLIP và KeyBERT để tạo tags thông minh, mô tả và metadata cho các nền tảng tài sản số như Canva. Tích hợp tính năng tô màu SVG nâng cao, xử lý hàng loạt và tự động hóa quy mô doanh nghiệp.",
   
   "timeline": {
-    "startDate": "21/05/2025",
-    "endDate": "22/05/2025",
-    "status": "Đang production"
+    "startDate": "05/2025",
+    "endDate": "Hiện tại",
+    "status": "Production"
   },
   
-  "role": {
-    "position": "Kỹ sư AI & Lập trình viên Python",
-    "responsibilities": [
-      "Thiết kế hệ thống AI modular với các mô hình CLIP Interrogator và BLIP vision",
-      "Triển khai hệ thống xử lý hàng loạt hiệu suất cao cho hàng triệu hình ảnh",
-      "Phát triển engine tô màu SVG thông minh với tạo bảng màu tự động",
-      "Xây dựng hệ thống xuất metadata toàn diện với định dạng CSV cho nền tảng số",
-      "Tối ưu sử dụng GPU và quản lý bộ nhớ cho xử lý quy mô lớn"
-    ]
-  },
-  
-  "technologies": {
-    "ai_models": ["CLIP Interrogator", "BLIP", "KeyBERT", "Sentence Transformers", "NLTK"],
-    "computer_vision": ["PyTorch", "Torchvision", "Pillow", "OpenCV"],
-    "nlp": ["Transformers", "Hugging Face", "BERT", "Word2Vec", "Gensim"],
-    "backend": ["Python", "NumPy", "Pandas", "SciPy", "scikit-learn"],
-    "file_processing": ["SVG Parsing", "XML ElementTree", "ZIP Extraction", "CSV Export"],
-    "optimization": ["GPU Acceleration", "CUDA", "Batch Processing", "Multiprocessing"]
-  },
+  "technologies": [
+    "Python",
+    "PyTorch",
+    "CLIP",
+    "BLIP",
+    "Hugging Face",
+    "OpenCV",
+    "GPU Acceleration"
+  ],
+
+  "gallery": [
+    {
+      "url": "https://images.unsplash.com/photo-1677442d019cecf8c0dac4c4fef1dd9f?w=800",
+      "caption": "AI Pipeline architecture"
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1517694712202-14dd9538aa97?w=800",
+      "caption": "Batch processing interface"
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1555066931-4365d440a117?w=800",
+      "caption": "Metadata extraction results"
+    }
+  ],
   
   "features": [
     "Xử lý hàng loạt nhiều icon với tăng tốc GPU và bộ nhớ đệm thông minh",

@@ -7,6 +7,11 @@ import ReactMarkdown from 'react-markdown'
 import rehypeHighlight from 'rehype-highlight'
 import Dock from '../dock/Dock'
 import Footer from '../layout/Footer'
+import TableOfContents from './TableOfContents'
+import ReadingTime from './ReadingTime'
+import ShareButtons from './ShareButtons'
+import RelatedPosts from './RelatedPosts'
+import GiscusComments from './GiscusComments'
 import { BLOG_NAVIGATION_ITEMS } from '../../config/navigation'
 import { createScrollFunction } from '../../utils/navigation'
 import { useBlogPost } from '../../hooks/useBlog'
@@ -98,7 +103,7 @@ const BlogPost = ({ slug }) => {
 
             <div className="min-h-screen bg-white dark:bg-gray-950 overflow-x-hidden">
                 <div className="py-4 bg-gray-200 dark:bg-gray-900/50">
-                <div className="px-4 md:px-6 lg:px-8 max-w-5xl mx-auto relative z-10">
+                    <div className="px-4 md:px-6 lg:px-8 max-w-6xl mx-auto relative z-10">
                     {/* Back button */}
                     <div className="pt-8 mb-8">
                         <Link 
@@ -112,7 +117,17 @@ const BlogPost = ({ slug }) => {
                             <span className="mr-2">←</span>
                             Back to Blog
                         </Link>
-                    </div>                    {/* Article */}
+                        </div>
+
+                        {/* Main content with sidebar */}
+                        <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
+                            {/* Sidebar with TOC */}
+                            <div className="lg:col-span-1">
+                                <TableOfContents content={post.content} />
+                            </div>
+
+                            {/* Article content */}
+                            <div className="lg:col-span-3">
                     <article
                         className={`
                             relative overflow-hidden rounded-2xl p-6 md:p-8 lg:p-12
@@ -135,7 +150,7 @@ const BlogPost = ({ slug }) => {
                             <div className="flex flex-wrap items-center gap-4 text-sm text-gray-600 dark:text-gray-400 mb-4">
                                 <span>{formatDate(post.date)}</span>
                                 <span>•</span>
-                                <span>{post.readTime}</span>
+                                <ReadingTime content={post.content} />
                                 <span>•</span>
                                 <span className={`px-2 py-1 rounded ${
                                     theme === 'dark'
@@ -153,6 +168,11 @@ const BlogPost = ({ slug }) => {
                             <p className="text-xl text-gray-700 dark:text-gray-300 mb-6">
                                 {post.excerpt}
                             </p>
+
+                            {/* Share Buttons */}
+                            <div className="mb-6">
+                                <ShareButtons title={post.title} slug={post.slug} />
+                            </div>
 
                             {/* Tags */}
                             <div className="flex flex-wrap gap-2 mb-6">
@@ -267,7 +287,7 @@ const BlogPost = ({ slug }) => {
                         <footer className={`mt-12 pt-8 border-t ${
                             theme === 'dark' ? 'border-gray-700' : 'border-gray-200'
                         }`}>
-                            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
                                 <div className="text-gray-600 dark:text-gray-400">
                                     <p>Published on {formatDate(post.date)} by {post.author}</p>
                                 </div>
@@ -281,8 +301,15 @@ const BlogPost = ({ slug }) => {
                                 </Link>
                             </div>
                         </footer>
-                    </article>
 
+                        {/* Related Posts */}
+                        <RelatedPosts currentSlug={post.slug} relatedPosts={post.relatedPosts} />
+
+                        {/* Comments */}
+                        <GiscusComments slug={post.slug} title={post.title} />
+                        </article>
+                        </div>
+                    </div>
                 </div>
             </div>
             </div>

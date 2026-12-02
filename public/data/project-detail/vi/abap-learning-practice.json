@@ -2,13 +2,33 @@
   "id": "abap-learning-practice",
   "name": "ABAP Learning Practice",
   "tagline": "Repository kiến thức lập trình ABAP toàn diện",
+  "category": "Backend",
   "description": "Kho tài liệu học tập ABAP toàn diện từ cơ bản đến nâng cao, bao gồm các nguyên tắc viết code sạch, ví dụ thực tế, tài liệu ôn thi phỏng vấn và các mẫu lập trình. Được xây dựng như một nguồn tài nguyên giáo dục có cấu trúc cho các lập trình viên SAP ABAP.",
   
   "timeline": {
     "startDate": "09/2024",
-    "endDate": "Present",
-    "status": "Đang thực hiện"
+    "endDate": "Hiện tại",
+    "status": "Đang phát triển"
   },
+  
+  "technologies": [
+    "ABAP",
+    "SAP HANA",
+    "OpenSQL",
+    "ABAP Objects",
+    "Unit Tests"
+  ],
+
+  "gallery": [
+    {
+      "url": "https://images.unsplash.com/photo-1517694712202-14dd9538aa97?w=800",
+      "caption": "ABAP code examples"
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1526374965328-7f5ae4e8b69e?w=800",
+      "caption": "Learning materials"
+    }
+  ],
   
   "role": {
     "position": "Lập trình viên ABAP & Tác giả nội dung",
@@ -19,15 +39,6 @@
       "Xây dựng tài liệu chuẩn bị phỏng vấn cho các công ty tư vấn lớn",
       "Viết tài liệu các chủ đề nâng cao bao gồm OOP, SQL và tính năng ABAP hiện đại"
     ]
-  },
-  
-  "technologies": {
-    "frontend": [],
-    "backend": ["ABAP", "ABAP Objects", "OpenSQL", "Native SQL"],
-    "database": ["SAP HANA", "Data Dictionary", "Internal Tables"],
-    "ai_integration": [],
-    "deployment": [],
-    "testing": ["ABAP Unit Tests", "Code Inspector"]
   },
   
   "features": [

@@ -1,7 +1,6 @@
 import "../../global.css";
 import LocalFont from "next/font/local";
-import { ThemeProvider } from "next-themes";
-import { LanguageProvider } from "../contexts/LanguageContext";
+import ClientProviders from "./ClientProviders";
 
 /** @type {import('next').Metadata} */
 export const metadata = {
@@ -20,11 +19,9 @@ export default function RootLayout({
 	return (
 		<html lang="en" className={calSans.variable} suppressHydrationWarning>
 			<body suppressHydrationWarning>
-				<LanguageProvider>
-					<ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
-						{children}
-					</ThemeProvider>
-				</LanguageProvider>
+				<ClientProviders>
+					{children}
+				</ClientProviders>
 			</body>
 		</html>
 	);

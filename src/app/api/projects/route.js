@@ -27,11 +27,17 @@ export async function GET(request) {
                 const fileContent = fs.readFileSync(filePath, 'utf8');
                 const projectData = JSON.parse(fileContent);
                 
-                // Only include necessary fields for the list
+                // Include all necessary fields for EnhancedProjectShowcase
                 projects.push({
                     id: projectData.id,
                     name: projectData.name,
-                    tagline: projectData.tagline
+                    tagline: projectData.tagline,
+                    description: projectData.description,
+                    category: projectData.category || 'Other',
+                    technologies: projectData.technologies || [],
+                    features: projectData.features || [],
+                    gallery: projectData.gallery || [],
+                    timeline: projectData.timeline,
                 });
             } catch (err) {
                 console.warn(`Failed to read project file ${file}:`, err);

@@ -2,6 +2,7 @@
   "id": "portfolio",
   "name": "Website Portfolio",
   "tagline": "Trang Web Giới Thiệu Cá Nhân",
+  "category": "Full-stack",
   "description": "Website giới thiệu cá nhân hiện đại với thiết kế responsive, được xây dựng bằng Next.js 15 và React 19. Có thư viện dự án động, chuyển đổi giao diện sáng/tối, hiệu ứng 3D tương tác và trang chi tiết dự án. Website bao gồm quản lý thư viện tự động, thiết kế thích ứng mọi màn hình và các thành phần giao diện hiện đại.",
   
   "timeline": {
@@ -9,6 +10,34 @@
     "endDate": "Hiện tại",
     "status": "Đang phát triển"
   },
+  
+  "technologies": [
+    "Next.js 15",
+    "React 19",
+    "Tailwind CSS",
+    "Framer Motion",
+    "Three.js",
+    "TypeScript"
+  ],
+  
+  "gallery": [
+    {
+      "url": "https://images.unsplash.com/photo-1517694712202-14dd9538aa97?w=800",
+      "caption": "Hero section với 3D elements"
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1555066931-4365d440a117?w=800",
+      "caption": "Project showcase section"
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1517694712202-14dd9538aa97?w=800",
+      "caption": "About section với interactive 3D PC model"
+    },
+    {
+      "url": "https://images.unsplash.com/photo-1503387762519-52582b742d5d?w=800",
+      "caption": "Dark mode design"
+    }
+  ],
   
   "role": {
     "position": "Full-stack Developer (Dự án cá nhân)",
@@ -25,14 +54,6 @@
       "Tích hợp các model 3D với showcase tương tác",
       "Xây dựng hệ thống dark mode lưu được cài đặt"
     ]
-  },
-  
-  "technologies": {
-    "frontend": ["Next.js 15", "React 19", "Tailwind CSS", "Framer Motion", "Three.js", "React Three Fiber"],
-    "ui": ["Heroicons", "Lucide React", "React Icons", "Rough Notation", "CVA"],
-    "styling": ["Tailwind CSS", "PostCSS", "Tailwind Animate", "CSS-in-JS"],
-    "tools": ["Next Themes", "Lodash", "Motion"],
-    "deployment": ["Vercel", "Git", "GitHub"]
   },
   
   "features": [
