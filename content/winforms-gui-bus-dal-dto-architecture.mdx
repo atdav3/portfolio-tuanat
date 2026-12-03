@@ -1,0 +1,73 @@
+---
+title: "WinForms Architecture: GUI–BUS–DAL–DTO in Practice"
+publishedAt: "2025-08-11"
+author: "Trần Anh Tuấn"
+summary: "How I structured CafeManagement, a C# WinForms coffee shop system, into four strict layers so forms never touch SQL, business rules live in one place, and every data call goes through a stored procedure."
+image: "https://static.ticimax.cloud/cdn-cgi/image/width=1168,quality=99/61294/uploads/blog/kafeler-icin-kesintisiz-operasyon-rehber-1baa.jpg"
+---
+
+# WinForms Architecture: GUI–BUS–DAL–DTO in Practice
+
+When I started CafeManagement — a management system for a small coffee shop with one counter — I knew the codebase would grow: a point-of-sale screen, a barista preparation queue, inventory, customers, reports, and user management. If I put SQL inside button click handlers, that growth would become unmaintainable within weeks. So I split the solution into four projects from day one: GUI, BUS, DAL, and DTO, all on .NET Framework 4.8 with C# and WinForms.
+
+## The four layers and what each one owns
+
+The GUI project contains only forms and dialogs. It renders data, collects input, and reacts to clicks. It never builds a SQL string and never opens a connection. The BUS (business) layer owns the rules: Can this cashier cancel an order? Is stock deducted only when an order is fully paid? Are prices already tax-inclusive, with no VAT split? Those decisions live in service classes, not in forms. The DAL (data access) layer is the only place that talks to SQL Server, and it does so exclusively through stored procedures using ADO.NET. Finally, DTOs are plain data carriers — `OrderDto`, `OrderDetailDto`, `CustomerDto` — that move between layers without dragging database or UI types with them.
+
+This separation sounds academic until you change something. When I renamed a form or redesigned a screen, the business rules did not move. When I changed a stored procedure's columns, only the DAL mapping and the DTO changed.
+
+## Interfaces between layers
+
+Each repository in the DAL sits behind an interface, for example `IOrderRepository` with methods like `CreateOrder`, `GetOpenOrders`, and `PayOrder`. The BUS depends on the interface, not the concrete class. That gave me two practical wins. First, I could smoke-test the BUS layer against the real database with a small console harness, without opening any form. Second, the contract is explicit: a new developer can read the interface and know exactly what data operations exist, instead of hunting through form code for stray queries.
+
+## A POS sale, end to end
+
+Here is the flow when a cashier charges a customer at the POS screen. The form collects the order lines and calls the BUS. The BUS checks the current user's permissions first — selling requires the right grant, loaded from the database at login — then validates the rules, and only then calls the DAL, which executes a stored procedure inside a transaction.
+
+```csharp
+// GUI: the form only collects input and calls the business layer
+private void btnPay_Click(object sender, EventArgs e)
+{
+    var request = BuildPaymentRequestFromGrid();
+    var result = _orderService.PayOrder(request, CurrentUser);
+    if (!result.Success) ShowError(result.Message);
+    else RefreshOpenOrders();
+}
+
+// BUS: permission check and business rules live here
+public Result PayOrder(PaymentRequest request, UserSession user)
+{
+    if (!user.HasPermission("PayOrders"))
+        return Result.Fail("You do not have permission to take payment.");
+    if (request.AmountPaid < request.Total)
+        return Result.Fail("Stock is deducted only after full payment.");
+    _orderRepository.PayOrder(request); // DAL call, see below
+    return Result.Ok();
+}
+
+// DAL: the only layer that touches ADO.NET
+public void PayOrder(PaymentRequest request)
+{
+    using (var conn = new SqlConnection(_connectionString))
+    using (var cmd = new SqlCommand("sp_Order_Pay", conn))
+    {
+        cmd.CommandType = CommandType.StoredProcedure;
+        cmd.Parameters.AddWithValue("@OrderId", request.OrderId);
+        cmd.Parameters.AddWithValue("@AmountPaid", request.AmountPaid);
+        conn.Open();
+        cmd.ExecuteNonQuery();
+    }
+}
+```
+
+Notice what is absent: no form knows the procedure name, and no business rule is duplicated in a click handler. If the payment rule changes, I edit one method in the BUS.
+
+## Where I drew the hard lines
+
+I enforced three rules throughout the project. First, forms never reference the DAL project at all — the GUI only references BUS and DTO, so touching SQL from a form is a compile-time impossibility, not a convention. Second, DTOs carry no behaviour beyond simple computed properties; validation belongs to the BUS. Third, every screen follows the same pattern — load through BUS, bind to a grid, save through BUS — so the 20-plus forms feel consistent to read and to test.
+
+The cost is real: more projects, more mapping code, and a DTO class for almost every entity. For a throwaway tool that would be overkill. For a system with five roles, preparation tracking at the order-line level, and reports that must match the database exactly, the structure paid for itself the first time I had to change a rule in one place instead of twelve forms.
+
+## What I learned
+
+Layering is not about diagrams; it is about making the wrong thing hard to do. By removing the DAL reference from the GUI project, I made "just run a quick query from the form" impossible, and the codebase stayed clean without willpower. I also learned to keep the BUS thin but authoritative: it checks permissions and rules, delegates data work, and never formats output for a specific form. If I rebuilt this today, I would keep the same four layers — and I would add the interface contracts even earlier, because they became the best documentation the project has.

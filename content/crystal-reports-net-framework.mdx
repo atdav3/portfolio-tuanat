@@ -1,0 +1,51 @@
+---
+title: "Crystal Reports in .NET Framework Projects"
+publishedAt: "2025-12-08"
+author: "Trần Anh Tuấn"
+summary: "How I built seven Crystal Reports for CafeManagement using the RAS SDK, fed them with SetDataSource from DAL DataTables instead of embedded connection strings, tested PDF export headlessly, and hit the 64-bit PlatformTarget trap."
+image: "https://cdn.marblism.com/641CVdlnAsl.webp"
+---
+
+# Crystal Reports in .NET Framework Projects
+
+Reporting was a hard requirement for CafeManagement, my C# WinForms coffee shop system on .NET Framework 4.8: daily and period revenue, best sellers, inventory, purchases, and invoices, all printable and exportable. I used Crystal Reports — specifically the Crystal Reports for Visual Studio runtime (CRforVS) — and the integration taught me more about deployment discipline than about report design. This is what actually worked, including the trap that cost me an evening.
+
+## Creating .rpt files with the RAS SDK
+
+Instead of designing every report only by hand in the designer, I generated the seven `.rpt` files programmatically using the RAS (Report Application Server) in-process SDK. Each report's schema is an ADO.NET XML schema that matches, column for column, the `DataTable` my DAL returns for the corresponding stored procedure — `sp_Report_SalesByPeriod` for revenue, `sp_Report_BestSellers` for top items, `sp_Ingredient_GetAll` for inventory, and so on. Matching the schema to the DataTable is the whole trick: if the field names and types line up, feeding the report at runtime is trivial.
+
+One warning from experience: install the real CRforVS developer package. I first tried a standalone Crystal Reports install and found it contained almost none of the managed assemblies I needed — no Engine, no Viewer, no RAS. The Visual Studio integration package is the one that ships the full SDK.
+
+## Feeding data with SetDataSource
+
+The rule I set for myself: no report ever contains a connection string. Reports are templates; the application owns the data. At runtime, the DAL executes the stored procedure, returns a `DataTable`, and the viewer form hands it to the report:
+
+```csharp
+private void LoadReport(DateTime from, DateTime to)
+{
+    // DAL runs sp_Report_SalesByPeriod and returns a DataTable
+    DataTable table = _reportRepository.GetSalesByPeriod(from, to);
+
+    var report = new RptPeriodRevenue();
+    report.SetDataSource(table);   // no connection string inside the .rpt
+
+    crystalReportViewer.ReportSource = report;
+    crystalReportViewer.RefreshReport();
+}
+```
+
+This keeps credentials out of report files that get copied around, lets the business layer apply the same permission checks as any other screen — viewing all reports requires its own grant — and means the report renders identically in the viewer and in an exported file, because both come from the same DataTable.
+
+## Testing exports headlessly
+
+Clicking through a viewer is a poor test strategy for seven reports, so I wrote a small headless harness that loads each `.rpt`, sets its data source from the real database, and exports it to PDF. All seven reports exported successfully, which proved the schemas, the procedures, and the runtime assemblies agreed with each other — before I ever opened the report form in the application. When a schema column drifted later, the harness failed in seconds instead of a user finding a blank report at closing time.
+
+## The bitness trap: BadImageFormatException
+
+Then came the lesson I will never forget. The application ran fine in my tests, but when launched normally it crashed loading Crystal assemblies with a `BadImageFormatException` naming `CrystalDecisions.ReportAppServer.CommLayer`. The cause: a .NET Framework executable built as AnyCPU defaults to 32-bit preferred, while the CRforVS runtime I had installed is 64-bit only. A 32-bit process cannot load a 64-bit assembly — full stop.
+
+The fix is one setting: set `PlatformTarget` to `x64` for the GUI project, for both Debug and Release configurations, and verify the built executable really is 64-bit. My headless test harness needed the same treatment — compiled with `/platform:x64` — otherwise it was testing a configuration the real app could never run in. If you take one sentence from this article, take this one: with modern CRforVS, your application must be x64, and "AnyCPU" is a bug waiting for its first report.
+
+## What I learned
+
+Crystal Reports rewards the same habits as the rest of this project: keep data access in the DAL, keep secrets out of artefacts, and test the real configuration rather than a convenient one. Generating reports through RAS felt like extra work up front, but it made the reports reproducible — I can rebuild all seven from code and schema instead of guarding hand-edited files. And the bitness failure taught me to read the exact exception text first and theorise second: the error message named the assembly and the real problem all along. Set the platform, export-test every report headlessly, and Crystal Reports on .NET Framework is a dependable, if old-school, reporting stack.

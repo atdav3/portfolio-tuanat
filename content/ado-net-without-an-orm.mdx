@@ -1,0 +1,71 @@
+---
+title: "ADO.NET Without an ORM: When and Why"
+publishedAt: "2025-10-13"
+author: "Trần Anh Tuấn"
+summary: "CafeManagement uses raw ADO.NET with stored procedures instead of an ORM. Here is how I use SqlConnection, SqlCommand, and SqlDataReader correctly, what that control buys me, and the boilerplate price I pay."
+image: "https://miro.medium.com/v2/resize:fit:1358/1*UPaGa29IIIJXPjMn3yr6rg.png"
+---
+
+# ADO.NET Without an ORM: When and Why
+
+For CafeManagement — my C# WinForms system for a coffee shop, built on .NET Framework 4.8 and SQL Server — the requirements were explicit: ADO.NET with stored procedures, no ORM. At first that felt like a constraint. By the end of the project, I understood it as a design position with real advantages for this kind of application, alongside a real cost I will not pretend away.
+
+## The core pattern, done properly
+
+Every data call in my DAL follows the same shape. A `SqlConnection` and `SqlCommand` are created inside `using` blocks so they are disposed even when an exception is thrown. The command type is always `StoredProcedure`, parameters are added explicitly, and results are read with a `SqlDataReader` when I need speed and a predictable shape.
+
+```csharp
+public List<CustomerDto> GetAllCustomers()
+{
+    var customers = new List<CustomerDto>();
+
+    using (var conn = new SqlConnection(_connectionString))
+    using (var cmd = new SqlCommand("sp_Customer_GetAll", conn))
+    {
+        cmd.CommandType = CommandType.StoredProcedure;
+        conn.Open();
+
+        using (var reader = cmd.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                customers.Add(MapCustomer(reader));
+            }
+        }
+    }
+    return customers;
+}
+
+private static CustomerDto MapCustomer(SqlDataReader reader)
+{
+    return new CustomerDto
+    {
+        CustomerId = reader.GetInt32(reader.GetOrdinal("CustomerId")),
+        FullName   = reader.GetString(reader.GetOrdinal("FullName")),
+        Phone      = reader.IsDBNull(reader.GetOrdinal("Phone"))
+                        ? null
+                        : reader.GetString(reader.GetOrdinal("Phone")),
+        Points     = reader.GetInt32(reader.GetOrdinal("Points"))
+    };
+}
+```
+
+Three habits in this small example carry most of the reliability. First, `using` everywhere: a leaked connection in a desktop app that runs all day at a till will eventually exhaust the pool. Second, `GetOrdinal` once per column instead of string lookups inside the loop — clearer and faster. Third, explicit null checks with `IsDBNull`, because a reader does not forgive assumptions about nullable columns like a phone number.
+
+For queries that feed a report or a `DataTable` for Crystal Reports, I switch to `SqlDataAdapter` and `Fill`, which is the right tool when the consumer wants a disconnected table rather than a stream of DTOs.
+
+## Mapping readers to DTOs
+
+The mapping code is the visible price of skipping an ORM. Each repository has small private mapping methods that turn a reader row into a DTO. It is repetitive, but it is also completely transparent: when a column changes in a procedure, the compiler and a quick search show me exactly which mapper breaks. I keep mappers boring on purpose — no logic, no formatting, just typed reads — so the business layer receives clean objects it can trust.
+
+## When no ORM is an advantage
+
+Control is the biggest one. The SQL that runs is the SQL I wrote, stored in a procedure whose execution plan I can inspect. There is no generated query to surprise me at a busy counter, and no lazy-loading trap where touching a property fires another round trip. Dependencies are the second advantage: the DAL references nothing beyond the framework itself, which matters on .NET Framework 4.8, where keeping the deployment simple and predictable is worth a lot. The third is fit: my data access is already procedure-shaped. An ORM earns its keep by generating SQL from objects; when every operation is a named procedure with defined parameters, there is little left for it to generate.
+
+## An honest comparison with EF and Dapper
+
+Entity Framework would have given me migrations, LINQ queries, and far less mapping code — genuinely valuable on a greenfield web API with an evolving schema. Dapper sits in the middle: it keeps my SQL and procedures, but removes most mapping boilerplate, and if I were starting a similar project without the no-ORM requirement, Dapper would be my first candidate. What neither changes is the discipline underneath: parameterised commands, disposed connections, and transactions in the right place are your job in every stack.
+
+## What I learned
+
+Writing ADO.NET by hand taught me what ORMs hide: connection lifetimes, reader behaviour, null handling, and the true shape of every query my application runs. That knowledge transfers — I debug ORM-backed code faster now because I know what it is doing underneath. My rule of thumb after this project: if your data layer is procedure-driven, your team reads SQL comfortably, and deployment simplicity matters, raw ADO.NET is a defensible, even pleasant choice. Just budget honestly for the mapping code, keep it mechanical and consistent, and never let "no ORM" become an excuse for sloppy parameter handling.

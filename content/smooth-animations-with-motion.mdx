@@ -1,0 +1,101 @@
+---
+title: "Smooth Animations with Motion for React"
+publishedAt: "2025-07-14"
+author: "Trần Anh Tuấn"
+summary: "Motion is the successor to Framer Motion, imported from motion/react. Here are the patterns I use — springs, whileInView, layout animations, AnimatePresence — plus the pitfalls around reduced motion and Tailwind transforms."
+image: "https://cdn.prod.website-files.com/6424c938a3086c61915ee6dd/695afe39e62bc733745d7a68_e7452c07d0765b0f29cabf4ea1a892f3_youth-bg.jpg"
+---
+
+# Smooth Animations with Motion for React
+
+If you learned Framer Motion, you already know most of Motion. The library was renamed: Framer Motion became Motion, an independent project, and the React package now installs as `motion` with imports from `motion/react`. My old `framer-motion` imports kept working for a while, but new projects should start here:
+
+```bash
+npm install motion
+```
+
+```tsx
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
+```
+
+The API I use daily is small: the `motion` component props, springs, layout animations, and exit animations. Everything below is a pattern I have shipped, including the mistakes.
+
+## The core props: animate, whileInView, whileHover
+
+A `motion.div` renders a normal element that accepts animation props. `initial` sets the starting state, `animate` the target, and Motion interpolates between them:
+
+```tsx
+<motion.div
+  initial={{ opacity: 0, y: 24 }}
+  whileInView={{ opacity: 1, y: 0 }}
+  viewport={{ once: true, margin: "-80px" }}
+  whileHover={{ scale: 1.02 }}
+  whileTap={{ scale: 0.98 }}
+  transition={{ type: "spring", stiffness: 260, damping: 24 }}
+>
+  Card content
+</motion.div>
+```
+
+I use `whileInView` for scroll reveals because it needs no scroll listener code from me. Two details matter: `once: true` stops the animation replaying every time the element re-enters, which gets annoying fast on long pages, and the negative `viewport.margin` triggers the reveal slightly before the element fully enters, which feels more natural than popping at the edge.
+
+## Spring versus tween
+
+A tween runs for a fixed `duration` with an easing curve. A spring is physics: `stiffness`, `damping`, and `mass` decide the motion, and it settles when it settles. My rule of thumb:
+
+- Springs for anything interactive or interruptible — hover, drag, layout changes — because a spring retargets smoothly when the value changes mid-flight, while a tween restarts awkwardly.
+- Tweens for fixed, choreographed sequences like a one-shot fade or a progress bar, where I need an exact duration.
+
+Numbers I start from: UI springs around `stiffness: 300, damping: 30` feel snappy without overshoot; dropping damping to around 20 adds a subtle bounce for playful elements. Anything bouncier than that in a product UI reads as a toy, in my experience. Opacity should never use a bouncy spring — I give it its own tween transition, since Motion lets each value have its own settings inside `transition`.
+
+## Layout animation: the feature that sells the library
+
+Adding the `layout` prop makes an element animate to its new position and size when the layout changes — expanding accordions, reordering lists, tab indicators:
+
+```tsx
+<motion.span layoutId="tab-underline" className="absolute inset-x-0 -bottom-px h-0.5 bg-primary" />
+```
+
+Rendering that element inside the active tab, with the same `layoutId`, makes the underline glide between tabs instead of jumping. I wrap related items in a `LayoutGroup` when IDs might collide across the page. One caution: layout animations measure and transform constantly during the animation, so applying them to very large subtrees on low-end phones shows up in profiling. I keep them on small, focused elements.
+
+## AnimatePresence for exit animations
+
+React removes unmounted elements instantly, so exit animations need `AnimatePresence` to keep the element alive until `exit` completes:
+
+```tsx
+<AnimatePresence>
+  {isOpen && (
+    <motion.div
+      key="sheet"
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 16 }}
+    >
+      ...
+    </motion.div>
+  )}
+</AnimatePresence>
+```
+
+The child needs a stable `key` and must be a direct child. My most common bug here was wrapping the conditional in a fragment or another component without forwarding the props, which silently disabled the exit animation. For route-like transitions I use `mode="wait"` so the old view leaves before the new one enters.
+
+## Respecting prefers-reduced-motion
+
+Some users get motion sickness from animation; the operating system setting exists for them and I honor it. Motion gives me the `useReducedMotion` hook, and a `MotionConfig` wrapper can disable transform and layout animations globally:
+
+```tsx
+const shouldReduce = useReducedMotion();
+// then: animate={shouldReduce ? { opacity: 1 } : { opacity: 1, y: 0 }}
+```
+
+At minimum I remove large translations, parallax, and auto-playing motion for reduced-motion users, keeping short opacity fades. This is not optional polish — for public sites I treat it as an accessibility requirement, same as focus states.
+
+## The Tailwind transform trap
+
+This one cost me an evening. Motion animates transforms by writing an inline `transform` style. Tailwind hover utilities like `hover:scale-105` or `hover:-translate-y-1` also work through transforms — via CSS variables in the `transform` property. The inline style Motion writes overrides the stylesheet, so my Tailwind hover transform silently stopped working on any element Motion had touched, and transitions from the `transition-transform` class fought Motion's own interpolation.
+
+My rule now: one owner per property. If an element is a `motion` component, all of its transforms — hover included — go through Motion props like `whileHover`, and I delete the Tailwind transform classes. Tailwind still handles color, shadow, and opacity hovers on the same element without conflict, since those properties do not collide.
+
+## Key takeaways
+
+Install `motion`, import from `motion/react`, and learn five things well: `animate` with `whileInView`, springs for interactive motion, `layout` and `layoutId` for shared-element transitions, `AnimatePresence` for exits, and `useReducedMotion` for accessibility. Keep animations under roughly 300 milliseconds, animate only `transform` and `opacity` where possible, and never let Tailwind and Motion fight over the same transform. Smooth is not about more animation — it is about the right elements moving, briefly, for a reason.

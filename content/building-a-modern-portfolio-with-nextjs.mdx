@@ -1,0 +1,31 @@
+---
+title: "Building a Modern Portfolio with Next.js"
+publishedAt: "2026-11-25"
+author: "Trần Anh Tuấn"
+summary: "How I rebuilt this portfolio on Next.js with the App Router, a single config file for all content, MDX blogging, and a component system based on shadcn/ui and Magic UI."
+image: "https://www.trulydev.in/image/services/web-dev.png"
+---
+
+# Building a Modern Portfolio with Next.js
+
+A portfolio has one job: show real work, fast, with nothing in the way. When I rebuilt this site, I replaced a heavier custom setup with a lean Next.js App Router project and a few deliberate choices.
+
+## One config file for all content
+
+Every piece of personal content - name, summary, skills, work, education, projects - lives in a single `resume.tsx` data file. Pages and sections only render that data. Updating the site means editing one file, not hunting through components.
+
+## Server components by default
+
+With the App Router, pages render on the server unless they genuinely need interactivity. The blog index and post pages are static, so they load instantly and index well. Client components are small islands: the dock navigation, the theme toggle, animated reveals.
+
+## MDX for the blog
+
+Posts are MDX files in a `content/` folder, typed and validated at build time with content collections. Frontmatter carries the title, date, and summary; a typo in a field fails the build instead of silently breaking a page.
+
+## A component system I own
+
+The UI is built on shadcn/ui primitives with Magic UI animated components on top - blur-fade reveals, a macOS-style dock, a flickering grid header. Because the components live in my repo, I can change any of them without fighting a library.
+
+## What I removed
+
+The old site shipped a 3D model, a custom admin panel, and client-side data fetching for the blog. All of it is gone. The new site is lighter, builds cleanly, and every page is checked after deployment in a real browser - not just by status codes.

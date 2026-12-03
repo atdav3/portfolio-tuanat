@@ -1,26 +1,34 @@
+import { withContentCollections } from "@content-collections/next";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-    pageExtensions: ["js", "jsx", "ts", "tsx", "md", "mdx"],
-    experimental: {
-        // Caching all page.jsx files on the client for 5 minutes.
-        // Resulting in immediate navigation and no loading time.
-        staleTimes: {
-            dynamic: 300,
-            static: 300
-        },
-        // Optimize icon imports for better tree-shaking
-        optimizePackageImports: ['react-icons', 'lucide-react', '@heroicons/react'],
-    },
-    env: {
-        /** GitHub username loaded in build time. */
-        GITHUB_USERNAME: process.env.GITHUB_USERNAME || 'atdav3',
-    },
-    images: {
-        remotePatterns: [
-            { protocol: 'https', hostname: '**.githubusercontent.com' },
-            { protocol: 'https', hostname: '**.github.com' }
+  reactStrictMode: true,
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          {
+            key: "X-Content-Type-Options",
+            value: "nosniff",
+          },
+          {
+            key: "X-Frame-Options",
+            value: "DENY",
+          },
+          {
+            key: "Referrer-Policy",
+            value: "strict-origin-when-cross-origin",
+          },
+          {
+            key: "Permissions-Policy",
+            value: "camera=(), microphone=(), geolocation=()",
+          },
         ],
-    },
+      },
+    ];
+  },
 };
 
-export default (nextConfig);
+// withContentCollections must be the outermost plugin
+export default withContentCollections(nextConfig);

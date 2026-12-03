@@ -1,0 +1,91 @@
+---
+title: "Tailwind CSS v4: CSS-First Configuration Explained"
+publishedAt: "2025-05-12"
+author: "Trần Anh Tuấn"
+summary: "Tailwind v4 moves configuration into CSS with @theme, @custom-variant, and a single @import. Here is what changed from v3, what broke in my upgrade, and how I migrated a real project."
+image: "https://www.btvmarketing.com/wp-content/uploads/2024/04/stock_coding-1.jpg"
+---
+
+# Tailwind CSS v4: CSS-First Configuration Explained
+
+When I upgraded my first project to Tailwind CSS v4, I opened the folder looking for `tailwind.config.js` out of habit — and then remembered it no longer needs to exist. Version 4, released with the new Oxide engine written in Rust, flips the configuration model: instead of a JavaScript config file, I describe my design system in the CSS file itself. Builds got dramatically faster too; Tailwind's own benchmarks claim up to 5x faster full builds and over 100x faster incremental ones, and my dev server restarts genuinely feel instant now.
+
+## The new entry point
+
+In v3 my CSS started with three directives. In v4 it is one line:
+
+```css
+@import "tailwindcss";
+```
+
+That import replaces `@tailwind base; @tailwind components; @tailwind utilities;`. Content detection is automatic — v4 scans my project files for class names, respecting `.gitignore`, so the old `content: [...]` array disappears. When automatic detection misses something, like classes in a package outside the repo, I add an explicit source:
+
+```css
+@import "tailwindcss";
+@source "../node_modules/@acme/ui";
+```
+
+Installation changed with it: the PostCSS plugin is now `@tailwindcss/postcss`, and there are dedicated plugins for Vite (`@tailwindcss/vite`) and a standalone CLI (`@tailwindcss/cli`). I use the Vite plugin where I can, because it is noticeably faster than the PostCSS path.
+
+## @theme: design tokens live in CSS
+
+Everything I used to put under `theme.extend` now goes in an `@theme` block. The values become real CSS variables on `:root` and generate utilities from the same names:
+
+```css
+@import "tailwindcss";
+
+@theme {
+  --color-brand-500: oklch(0.62 0.19 255);
+  --color-brand-600: oklch(0.53 0.19 255);
+  --font-display: "Sora", sans-serif;
+  --breakpoint-xs: 30rem;
+  --animate-fade-in: fade-in 0.3s ease-out;
+
+  @keyframes fade-in {
+    from { opacity: 0 }
+    to { opacity: 1 }
+  }
+}
+```
+
+From that block I immediately get `bg-brand-500`, `font-display`, `xs:` variants, and `animate-fade-in`. The naming convention is the API: `--color-*` for colors, `--font-*` for families, `--text-*` for font sizes, `--spacing-*` for spacing. One gotcha: keyframes belong inside `@theme` if I want them included in the generated output whenever the animation utility is used.
+
+To override a default instead of extending it, I redefine the variable. To remove a default entirely, I set it to `initial`, for example `--color-lime-*: initial;` to drop a whole palette I never use.
+
+## @custom-variant and @utility
+
+In v3, a variant like "apply styles when a parent has `.group-data-open`" meant a plugin function. In v4 it is one CSS line:
+
+```css
+@custom-variant dark (&:where(.dark, .dark *));
+```
+
+That single line is also how I switched dark mode from the default `prefers-color-scheme` media query to a class-based toggle in v4 — something that took a `darkMode: 'class'` config key before. For reusable class-like helpers I use `@utility`, which replaces the old `@layer utilities` plus plugin pattern and works with variants like `hover:` out of the box:
+
+```css
+@utility content-auto {
+  content-visibility: auto;
+}
+```
+
+## The v3 to v4 differences that actually bit me
+
+- The default border color changed from `gray-200` to `currentColor`, so old markup with bare `border` classes suddenly showed black-ish borders. I had to add explicit colors or set a base style.
+- `shadow-sm` was renamed `shadow-xs`, and `shadow` became `shadow-sm`; same story for `rounded-sm`/`rounded-xs` and `blur`. A blind find-and-replace in the wrong order makes a mess.
+- The default ring width changed from 3px to 1px, and `ring` now needs an explicit color more often.
+- Opacity modifiers and color functions rely on `color-mix()` now, which is fine in modern browsers but worth knowing for older targets.
+- `@apply` still exists, but in Vue and Svelte `<style>` blocks and separate CSS files I needed `@reference` to point at the main stylesheet.
+
+## How I migrated a real project
+
+I did not hand-edit anything. The official upgrade tool does most of the mechanical work:
+
+```bash
+npx @tailwindcss/upgrade
+```
+
+It converts the JS config into `@theme` CSS, renames deprecated utilities, and rewrites the directives. It requires Node 20 or later and I ran it on a clean git working tree so I could diff everything. My manual pass afterwards was short: fix border colors, check shadows visually, move two custom plugin helpers to `@utility`, and convert one legacy JavaScript config that used dynamic values — v4 still supports loading a legacy config with `@config "../tailwind.config.js";` in CSS, but I only used that as a temporary bridge for one plugin that had not updated yet.
+
+## What I learned
+
+CSS-first configuration sounds like a stylistic change, but it simplified my mental model: the stylesheet I ship is also the configuration I read, tokens are inspectable CSS variables in DevTools, and there is no build-time JavaScript between me and the output. If you are upgrading, run the tool, budget an hour for the border and shadow renames, and then delete your config file with confidence — you will not miss it.

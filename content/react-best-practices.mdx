@@ -1,0 +1,40 @@
+---
+title: "React Best Practices for Modern Development"
+publishedAt: "2026-11-20"
+author: "Trần Anh Tuấn"
+summary: "Practical React habits that keep components small, predictable, and fast: composition, honest state, and rendering only what changed."
+image: "https://www.brainvire.com/wp-content/uploads/blogmig/2021/05/react.webp"
+---
+
+# React Best Practices for Modern Development
+
+Most React performance and maintenance problems do not come from React itself. They come from components that do too much, state that lives in the wrong place, and effects used as a general-purpose glue. These are the rules I keep coming back to.
+
+## Keep components small and single-purpose
+
+A component should have one job. When a file mixes data fetching, layout, and business rules, every change becomes risky. Split by responsibility: containers load data, presentational components render it.
+
+## Put state as close as possible to where it is used
+
+Global state is convenient and expensive. Before reaching for a store, ask whether the state is really shared. Form inputs, toggles, and hover state almost always belong inside the component that uses them.
+
+## Do not use effects to compute values
+
+If a value can be derived from props or state during render, compute it during render. Effects are for synchronizing with the outside world - network, timers, subscriptions - not for keeping two pieces of state in agreement.
+
+```tsx
+// Prefer this
+const fullName = firstName + " " + lastName;
+
+// Not an effect that copies props into state
+```
+
+## Memoize only after measuring
+
+`useMemo`, `useCallback`, and `React.memo` are tools, not defaults. Add them where profiling shows wasted renders - typically long lists and expensive subtrees - not everywhere by habit.
+
+## Model state with unions, not booleans
+
+Three booleans can describe eight states, most of them invalid. A single discriminated union (`idle | loading | success | error`) makes impossible states unrepresentable and the UI easier to reason about.
+
+Small, honest components compound. A codebase built this way stays easy to change long after the first version ships.

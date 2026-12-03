@@ -1,0 +1,68 @@
+---
+title: "Firebase Hosting Headers, Caching and CSP Lessons"
+publishedAt: "2026-04-13"
+author: "Trần Anh Tuấn"
+summary: "Practical lessons from configuring Firebase Hosting for my Flutter web app VocabGo: rule ordering in firebase.json, immutable caching, a CSP that does not break CanvasKit, and the robots.txt rewrite trap."
+image: "https://gfxdesign.co.za/wp-content/uploads/2025/03/1X_Hosting_Illustration_05.png"
+---
+
+# Firebase Hosting Headers, Caching and CSP Lessons
+
+Most of `firebase.json` looks like boilerplate you copy once and forget. I learned the hard way that it is closer to a firewall ruleset: order matters, defaults bite, and a security header written from a generic template can take your own site down. These are the lessons from configuring Firebase Hosting for VocabGo, my Flutter web app at vocabgo-c37af.web.app, written down so I never relearn them on a production deploy again.
+
+## Rule order is not a detail, it is the behaviour
+
+Firebase Hosting evaluates header rules in order, and when two rules match the same file, the later rule wins for a given header key. That single fact explains the most important structural decision in my config: the `no-cache` rule for entry-point files must come after the general caching rule for static assets.
+
+```json
+"headers": [
+  {
+    "source": "**/*.@(js|wasm|woff2)",
+    "headers": [
+      { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }
+    ]
+  },
+  {
+    "source": "**/*.@(html|json)",
+    "headers": [
+      { "key": "Cache-Control", "value": "no-cache" }
+    ]
+  }
+]
+```
+
+If I reversed those blocks, the broad rule could override the careful one, and browsers would happily cache the very files that must always be revalidated. When a config format resolves conflicts by position, reading it top to bottom is not enough; you have to read it as the engine executes it.
+
+## Immutable for assets, no-cache for pointers
+
+Compiled Flutter output splits neatly into two families. Files like `main.dart.wasm` and the font files are effectively immutable payloads: they only change when I deploy a new build. Those get `Cache-Control: public, max-age=31536000, immutable`, a full year, telling the browser not to even bother revalidating.
+
+The second family is pointers: `index.html`, the service worker, and `version.json`. These are small, and they tell the browser and the service worker which payload to load. They get `no-cache`, which does not mean "never store"; it means "store, but check with the server before using", so a new deploy takes effect immediately instead of whenever a cached page happens to expire. Mix the families up and you get one of two classic failures: megabytes re-downloaded on every visit, or users stuck on an old version reporting bugs you already fixed.
+
+## A CSP that protects the site without breaking it
+
+My first Content Security Policy deploy was a small disaster: the site hung on its splash screen. Flutter web fetches its CanvasKit Wasm from `www.gstatic.com`, and my `connect-src` did not allow it, so the browser correctly blocked my own engine. For a Flutter web app, the policy needs, at minimum, gstatic covered in the right directives:
+
+```
+Content-Security-Policy: default-src 'self'; connect-src 'self' https://www.gstatic.com https://*.gstatic.com https://fonts.gstatic.com; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; worker-src 'self' blob:
+```
+
+The general lesson is to build a CSP from your application's actual network behaviour, not from a template. Before deploying a stricter policy, I now open the browser console on the live app and exercise it: load the first screen, open a list, trigger audio playback. A policy that passes a header scanner but blocks your renderer is not security; it is an outage with good documentation.
+
+## The supporting headers, and one deliberate trade-off
+
+Around the CSP I set the standard companions. `Cross-Origin-Opener-Policy: same-origin-allow-popups` isolates my browsing context while still permitting popup-based sign-in flows; I deliberately did not go further into full cross-origin isolation because the single-threaded Wasm renderer I ship does not require `SharedArrayBuffer`, and stricter isolation would risk breaking authentication popups for no benefit to my app. `X-Frame-Options: SAMEORIGIN` stops other sites framing mine, `X-Content-Type-Options: nosniff` prevents MIME-type confusion, and a `Referrer-Policy` limits how much URL information leaks to third parties.
+
+None of these is exotic. Their value is being cheap, set once at the hosting layer, and applied to every response.
+
+## The rewrite that ate robots.txt
+
+The subtlest bug was not a header at all. My config had the classic single-page-app rewrite sending `**` to `index.html`. That also caught `robots.txt`, `sitemap.xml`, and similar well-known files, so crawlers requesting my robots file received HTML instead. Nothing in the app looked broken; the damage was purely to search visibility, which is exactly why it survived until I fetched those URLs and looked at what actually came back. The fix was to make sure real files exist and are served as files, and to verify after deploying by requesting `/robots.txt` directly and confirming it returns plain text, not the app shell. Rewrites should be a fallback for routes, never a blanket that smothers files the outside world expects to find.
+
+## Verifying headers like an auditor
+
+After every deploy I check the live responses rather than trusting the config file. Using response headers, I confirm three things: a static asset returns the one-year immutable policy, the root page and `version.json` return `no-cache`, and the security headers are present with the values I intended. Then I open the app itself and use it, because my CSP incident proved that a response can carry perfect headers while the site does not run at all. Config files describe intent; only the live site tells the truth.
+
+## Key takeaways
+
+In Firebase Hosting, later header rules override earlier ones, so order your `no-cache` entry points after your broad caching rules. Cache hashed, immutable assets for a year and revalidate the small pointer files on every load. Write your CSP from observed behaviour, and for Flutter web that means gstatic in `connect-src` or CanvasKit never loads. Set the standard protective headers once at the edge, choose `same-origin-allow-popups` consciously when sign-in needs popups, and make sure your SPA rewrite is not swallowing `robots.txt`. Finally, verify against the deployed site, headers and behaviour together, every single time.

@@ -1,0 +1,89 @@
+---
+title: "Git Workflow: Branches, Backups and Safe Redesigns"
+publishedAt: "2026-06-08"
+author: "Trần Anh Tuấn"
+summary: "How I learned to never redesign on a dirty working tree: commit everything to a backup branch first, work on a separate feature branch, and restore single files with git show instead of risky checkouts."
+image: "https://miro.medium.com/v2/resize:fit:1358/1*vOgcWxc9PW10b-E6VndtLQ.png"
+---
+
+# Git Workflow: Branches, Backups and Safe Redesigns
+
+## The redesign that almost ate my work
+
+When I decided to rebuild my portfolio from scratch with a new template, my working tree was anything but clean. I had around ten modified files and roughly seventeen untracked ones: a half-finished projects page, a chatbot widget, comment integration, and an enhanced project card component. None of it was committed. My local HEAD also differed from what was on GitHub, because I had already bumped the project to a newer Next.js version locally.
+
+The tempting move was to just delete everything and drop the new template in. That would have taken five minutes — and permanently destroyed weeks of experiments. Some of those untracked files contained the only copy of my real project data and a PDF resume that existed nowhere else. That day I built the workflow I now use for every risky change.
+
+## Rule one: never redesign on a dirty tree
+
+A dirty tree means you cannot answer the simplest safety question: "If this goes wrong, how do I get back?" Uncommitted changes are invisible to Git's history. A careless `git checkout .`, a template extraction that overwrites files, or a `git clean -fd` can erase them with no recovery path.
+
+So before any redesign, migration, or framework upgrade, I check the state honestly:
+
+```bash
+git status --short
+git diff --stat
+git log --oneline -5
+```
+
+If `git status` shows anything at all, I do not start the redesign. I back up first.
+
+## Step one: commit all WIP to a backup branch
+
+The key insight is that a backup commit does not need to be pretty. It needs to be complete. I create a descriptively named branch and commit everything, including untracked files, in one snapshot:
+
+```bash
+git switch -c backup/pre-redesign-20261203
+git add -A
+git commit -m "backup: full WIP snapshot before Magic UI redesign"
+```
+
+That single commit captured all 28 changed and new files. The commit message says exactly what it is, so future me will not mistake it for finished work. Messy commits are fine on a backup branch — nobody will review it, and it will never be merged.
+
+## Step two: do the redesign on its own branch
+
+From a clean base, I create the working branch for the redesign itself:
+
+```bash
+git switch main
+git switch -c redesign/magicui-v2
+```
+
+Now the new template can replace the whole tree freely. If the experiment fails, I delete the branch and nothing is lost. If it succeeds, the branch has a clean, reviewable history instead of one giant "everything changed" commit mixed with old experiments. Keeping backup and work on separate branches also means I can diff them:
+
+```bash
+git diff backup/pre-redesign-20261203..redesign/magicui-v2 --stat
+```
+
+## Step three: never push the backup branch
+
+I deliberately keep the backup branch local only. Pushing it would publish half-finished experiments, clutter the remote for anyone watching the repository, and create a false impression that the branch is maintained. A backup is a personal safety net, not a deliverable. The working branch gets pushed when it is ready; the backup stays on my machine as insurance. If I ever need off-machine insurance, a private bundle is a better tool:
+
+```bash
+git bundle create ~/backups/portfolio-pre-redesign.bundle backup/pre-redesign-20261203
+```
+
+## Restoring single files without a checkout
+
+The payoff came quickly. The new template had no resume PDF and placeholder project data, while my backup branch had the real files. Checking out the backup branch just to copy a file is disruptive: it rewrites the whole tree and risks conflicts with current work. Instead, `git show` prints any file from any commit straight to stdout:
+
+```bash
+# View the old data file without switching branches
+git show backup/pre-redesign-20261203:src/data/resume.tsx
+
+# Restore one file into the current working tree
+git show backup/pre-redesign-20261203:public/resume.pdf > public/resume.pdf
+
+# Or restore a tracked source file the modern way
+git restore --source backup/pre-redesign-20261203 -- src/components/project-card.tsx
+```
+
+This is surgical recovery: one file at a time, reviewed as I go, with my current branch untouched. I used it to pull back real project entries, the resume, and a couple of components I decided to keep, while leaving the abandoned experiments safely in the snapshot.
+
+## My checklist now
+
+Before any large change I run through the same short list: check `git status`, snapshot everything to a `backup/` branch, branch separately for the work, keep the backup unpushed, and recover files individually with `git show`. The whole routine takes two minutes.
+
+## What I learned
+
+A redesign is only scary when the old state exists in exactly one place: your uncommitted working tree. The moment everything is committed to a backup branch, deleting the whole tree becomes a calm, reversible decision instead of a gamble. Backup branches are cheap, unmerged, and unpushed — and that is exactly why they work. Commit the mess first, then be bold.

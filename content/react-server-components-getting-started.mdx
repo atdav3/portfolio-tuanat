@@ -1,0 +1,108 @@
+---
+title: "Getting Started with React Server Components"
+publishedAt: "2025-03-10"
+author: "Trần Anh Tuấn"
+summary: "How I learned to draw the server/client boundary in the Next.js App Router, fetch data directly in Server Components, and avoid the serialization errors that cost me hours."
+image: "https://dynamicasoft.com/blog/inc/timthumb.php?src=https%3A%2F%2Fblog.dynamicasoft.com%2Fuploads%2Fpostagens%2F5b945aa986810026d4490cd4b6a41aca.png&w=1200&h=630"
+---
+
+# Getting Started with React Server Components
+
+When I moved my first project to the Next.js App Router, I added `'use client'` to almost every file. It worked, but I had thrown away the main benefit of the new model. React Server Components forced me to think differently: rendering is server-first, and the browser only receives the JavaScript it actually needs.
+
+## Server Components are the default
+
+In the App Router, every component in `app/` is a Server Component unless I say otherwise. That means it runs only on the server, never ships to the browser, and can be `async`. I can talk to a database, read files, or call an internal API with secrets in environment variables, and none of that code or those credentials reach the client bundle.
+
+This also changes data fetching. Instead of `useEffect` plus a loading spinner, I fetch directly in the component:
+
+```tsx
+// app/posts/page.tsx — Server Component, no directive needed
+import { db } from "@/lib/db";
+
+export default async function PostsPage() {
+  const posts = await db.post.findMany({
+    orderBy: { createdAt: "desc" },
+    take: 20,
+  });
+
+  return (
+    <ul>
+      {posts.map((post) => (
+        <li key={post.id}>{post.title}</li>
+      ))}
+    </ul>
+  );
+}
+```
+
+No API route, no `fetch('/api/posts')`, no client-side waterfall. Next.js also deduplicates identical `fetch` calls in a render pass with React `cache()`, so calling the same function in a layout and a page does not double the work.
+
+## The 'use client' boundary
+
+A Client Component starts with `'use client'` at the very top of the file, before any imports. The directive is a boundary, not a mode for one function: everything that file imports becomes part of the client bundle too.
+
+I need the boundary whenever a component uses:
+
+- Event handlers such as `onClick`, `onChange`, or `onSubmit`
+- React hooks like `useState`, `useEffect`, `useRef`, or `useContext`
+- Browser-only APIs such as `window`, `localStorage`, or `IntersectionObserver`
+- Class components with lifecycle methods
+
+My rule now is to push the boundary down. I keep the page a Server Component and extract only the interactive island:
+
+```tsx
+// components/like-button.tsx
+"use client";
+
+import { useState } from "react";
+
+export function LikeButton({ initialCount }: { initialCount: number }) {
+  const [count, setCount] = useState(initialCount);
+  return <button onClick={() => setCount((c) => c + 1)}>♥ {count}</button>;
+}
+```
+
+The parent page fetches the count on the server and passes it as a plain prop. The button stays tiny, and the rest of the page ships zero JavaScript for its static parts.
+
+## Composition: passing server content into client components
+
+A Client Component cannot import a Server Component, but it can receive one through `children` or another prop. I use this constantly for a client-side shell with server-rendered content:
+
+```tsx
+// app/dashboard/layout.tsx — Server Component
+import { Sidebar } from "@/components/sidebar"; // client
+import { ActivityFeed } from "@/components/activity-feed"; // server
+
+export default function Layout() {
+  return (
+    <Sidebar>
+      <ActivityFeed />
+    </Sidebar>
+  );
+}
+```
+
+Because `ActivityFeed` is passed in rather than imported by `Sidebar`, it still renders on the server.
+
+## Common mistakes I actually made
+
+The first error that confused me was: `You're importing a component that needs useState. It only works in a Client Component`. I had used a hook in a page. The fix was not adding `'use client'` to the page, but moving the hook into a small child component.
+
+The second was importing server-only code into the client graph. Importing my database client into a file under a `'use client'` parent pulled Node code into the browser bundle and failed the build. I now mark sensitive modules with the `server-only` package:
+
+```ts
+// lib/db.ts
+import "server-only";
+// database client that must never reach the browser
+```
+
+The third class of errors is serialization. Props crossing from server to client must be serializable: strings, numbers, booleans, arrays, plain objects, `Date`, `Map`, and `Set` work, but functions, class instances, and `undefined` object properties do not. Passing `onSave={() => {}}` from a Server Component throws `Functions cannot be passed directly to Client Components`. I pass an ID or plain data down, and define the handler inside the client component, or use a Server Action when the handler must run on the server.
+
+## When I still choose a Client Component
+
+Not everything belongs on the server. Search inputs with instant filtering, drag and drop, charts, and anything driven by `requestAnimationFrame` are genuinely client work. I also reach for a client component when I need optimistic UI with `useOptimistic`. The point is that this is now a deliberate choice per component, not the default for the whole tree.
+
+## What I learned
+
+Server Components are not "components without interactivity" as a limitation — they are a budgeting tool. Every `'use client'` directive is a decision to pay download and hydration cost for that subtree. Keeping pages on the server, fetching data where it is rendered, and pushing the boundary to the leaves gave me smaller bundles and simpler data code. When a build error mentions serialization or hooks, I read it as the framework pointing at a boundary I drew in the wrong place, and nine times out of ten, moving the boundary down fixes it.

@@ -1,0 +1,104 @@
+---
+title: "Building a Design System with shadcn/ui"
+publishedAt: "2025-06-09"
+author: "Trần Anh Tuấn"
+summary: "shadcn/ui is not a component library you install — it is code you own. Here is how I build a design system on its copy-in model, Radix primitives, CVA variants, and CSS variable theming."
+image: "https://images.stockcake.com/public/4/d/4/4d4ae36a-66f9-4302-abaf-ba2876d11698_large/designer-sketching-wireframes-stockcake.jpg"
+---
+
+# Building a Design System with shadcn/ui
+
+The first time I ran the shadcn/ui CLI, I waited for a package to appear in `node_modules`. It never did, and that is the whole point. shadcn/ui is a collection of components whose source code gets copied into my repository, where I own it, edit it, and ship it. There is no upstream version to fight during an upgrade — and no upstream to fix my bugs either.
+
+## The copy-in philosophy
+
+Traditional libraries like MUI or Ant Design give me a fixed API and a theme object. shadcn/ui gives me a starting point built on Radix primitives and says: change whatever you need. When a designer asked me for a button with a loading spinner baked into the disabled state, I edited `button.tsx` directly instead of wrapping and overriding three layers of props.
+
+The trade-off is real: bug fixes upstream do not flow to me automatically. I re-add a component with the CLI or diff against the registry manually when I want an update. For product work, ownership has been worth more than auto-updates every single time.
+
+## Setup and components.json
+
+Initialization takes one command, which asks about style, base color, and CSS variables, then writes a `components.json`:
+
+```bash
+npx shadcn@latest init
+npx shadcn@latest add button dialog form toast
+```
+
+The config file records the decisions the CLI needs — aliases matter most, because they must match my `tsconfig` paths:
+
+```json
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "new-york",
+  "rsc": true,
+  "tailwind": { "cssVariables": true },
+  "aliases": {
+    "components": "@/components",
+    "ui": "@/components/ui",
+    "utils": "@/lib/utils"
+  }
+}
+```
+
+The `cn()` helper in `lib/utils` — `clsx` plus `tailwind-merge` — comes with it, and it quietly prevents conflicting classes like `px-2 px-4` from both landing in the output.
+
+## Radix underneath, CVA on top
+
+Almost every interactive component wraps a Radix UI primitive, which handles focus trapping in dialogs, keyboard navigation in menus, ARIA attributes, and dismissal on `Escape`. I do not want to reimplement any of that, and I consider it the strongest argument for shadcn over hand-rolled components.
+
+Variants are defined with class-variance-authority. This is the actual shape of my button:
+
+```tsx
+const buttonVariants = cva(
+  "inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors disabled:opacity-50",
+  {
+    variants: {
+      variant: {
+        default: "bg-primary text-primary-foreground hover:bg-primary/90",
+        outline: "border border-input hover:bg-accent",
+        destructive: "bg-destructive text-destructive-foreground",
+      },
+      size: {
+        default: "h-10 px-4",
+        sm: "h-9 px-3",
+        lg: "h-11 px-8",
+      },
+    },
+    defaultVariants: { variant: "default", size: "default" },
+  }
+);
+```
+
+Adding a `warning` variant for a new project took four lines in one file. That locality is what turns a pile of components into a system.
+
+## Theming with CSS variables and dark mode
+
+Colors are never hard-coded in components. They reference semantic tokens like `bg-background`, `text-foreground`, and `border-border`, which resolve to CSS variables defined in `globals.css`:
+
+```css
+:root {
+  --background: 0 0% 100%;
+  --foreground: 222 47% 11%;
+  --primary: 222 47% 31%;
+}
+.dark {
+  --background: 222 47% 7%;
+  --foreground: 210 40% 98%;
+  --primary: 210 40% 70%;
+}
+```
+
+With Tailwind v4 these move into an `@theme inline` mapping, but the principle is identical. Dark mode becomes a `.dark` class toggle — I use `next-themes` for persistence and system preference — and every component follows automatically because none of them know a literal color. When a client rebrands, I change about twenty variable values, not two hundred class names. I keep the token names semantic (`primary`, `muted`, `destructive`) rather than descriptive (`blue`, `gray`), so a rebrand never leaves a `bg-blue` class rendering green.
+
+## Growing it into a system
+
+My rules after several projects: components in `components/ui` stay generic and app-agnostic; composed patterns — data tables with pagination, form sections, empty states — live one level up in `components/` and may know about the app. I document variants by using them, in a small internal `/ui` preview page, rather than maintaining a separate Storybook that drifts. And I add components on demand with the CLI instead of importing all fifty up front; an unused `ui` folder is just dead code I own.
+
+## When shadcn/ui is not the right fit
+
+I do not reach for it when the team does not want to maintain component code — a design system is ongoing work, and a team that wants a vendor should use MUI or Mantine and accept their APIs. It is also a poor fit for strict pixel-identical enterprise design languages that already exist, for non-Tailwind stacks, and for tiny one-page projects where two hand-written components beat a CLI, a config file, and forty CSS variables. React Native is a different ecosystem entirely, though React Native Reusables borrows the same philosophy.
+
+## Key takeaways
+
+shadcn/ui works because of three decisions: code I own instead of a dependency, Radix handling accessibility I should not reimplement, and semantic CSS variables making theming a twenty-line change. Treated as a maintained in-repo system — not a one-time install — it has been the fastest way I know to get a consistent, themeable UI that still bends to a designer's odd request without a fight.

@@ -1,0 +1,17 @@
+const fs = require("fs");
+const vi = fs.readFileSync("D:/Code/portfolio-tuanat/data/vi-dom.html", "utf8");
+const en = fs.readFileSync("D:/Code/portfolio-tuanat/data/en-dom.html", "utf8");
+const cnt = (s, p) => s.split(p).length - 1;
+console.log("VI_HAS_KYNANG", vi.includes("Kỹ năng"));
+console.log("VI_HAS_XINCHAO", vi.includes("Xin chào"));
+console.log("VI_HAS_DUAN", vi.includes("Dự án"));
+console.log("VI_KYNANG_HEADINGS", cnt(vi, ">Kỹ năng<"));
+console.log("VI_SKILLS_HEADINGS", cnt(vi, ">Skills<"));
+console.log("EN_SKILLS_HEADINGS", cnt(en, ">Skills<"));
+console.log("EN_HAS_KYNANG", en.includes("Kỹ năng"));
+const r = fs.readFileSync("D:/Code/portfolio-tuanat/src/data/resume.tsx", "utf8");
+const m = r.match(/skills: \[([\s\S]*?)\],/);
+const names = [...m[1].matchAll(/name: "([^"]+)"/g)].map((x) => x[1]);
+console.log("SKILL_NAMES", JSON.stringify(names));
+console.log("SKILL_UNIQUE", new Set(names).size, "OF", names.length);
+["React", "Next.js", "Typescript", "Node.js", "Python", "Java", "C#", "Postgres", "Docker"].forEach((n) => console.log("DOMCOUNT", n, cnt(en, ">" + n + "<")));

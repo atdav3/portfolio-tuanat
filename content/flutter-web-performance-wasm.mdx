@@ -1,0 +1,57 @@
+---
+title: "Flutter Web Performance: From Splash Screen to Wasm"
+publishedAt: "2026-03-09"
+author: "Trần Anh Tuấn"
+summary: "How I took VocabGo, my Flutter web vocabulary app on Firebase Hosting, from a PageSpeed run that errored with NO_LCP to a score of 65 on mobile by fixing caching, CSP, and finally switching to a Wasm build."
+image: "https://wisdomsoftware.co.nz/wp-content/uploads/2026/07/Mobile-commerce-applications-1024x683.png"
+---
+
+# Flutter Web Performance: From Splash Screen to Wasm
+
+VocabGo is my vocabulary-learning app built with Flutter web and deployed to Firebase Hosting at vocabgo-c37af.web.app. Functionally it worked. Then I ran PageSpeed Insights on the mobile view and the report did not even give me a score: it errored with NO_LCP, meaning the test never saw a Largest Contentful Paint. The app was spending so long as a splash screen that, from a user's perspective, it barely existed. This is the story of fixing that, in the order I actually did it.
+
+## Diagnosing NO_LCP: the app behind the splash
+
+NO_LCP is not a slow score; it is an absent one. Lighthouse waits for the largest content element to paint, and in a Flutter web app the first real content only appears after the engine downloads, initialises, and renders its first frame. Everything before that is a loading indicator. My original build made this worse in two ways: it was not an optimised release build, and the browser had to re-download the application almost from scratch because my hosting headers gave it no useful caching.
+
+The first fix was embarrassingly simple: build properly with `flutter build web --release --no-source-maps`, and give the user something real to look at immediately. I added a static HTML splash directly in `web/index.html`, plain markup and CSS that the browser paints before Flutter loads anything. It does not fix load time, but it fixes perceived load: the first paint becomes meaningful instead of a blank white page, and the app no longer looks broken on a slow connection.
+
+## Caching: let the browser keep what does not change
+
+Flutter's compiled output is ideal for aggressive caching because the heavy files change only when I ship a new build. In `firebase.json` I set a one-year immutable cache for JavaScript, Wasm, and font assets, and `no-cache` for the files that act as entry points: the HTML, the service worker, and `version.json`.
+
+```json
+{
+  "key": "Cache-Control",
+  "value": "public, max-age=31536000, immutable"
+}
+```
+
+That split is the whole strategy. Cache the payload forever; always revalidate the pointers to the payload. Get it backwards and you either re-download megabytes on every visit or, worse, strand users on an old version because their browser cached the HTML that references it.
+
+## The CSP bug that froze my own app
+
+Next I hardened the site with a Content Security Policy, deployed it, and proudly opened the live app to find it stuck on the splash screen forever. The browser console told the story: my CSP was blocking Flutter itself. Flutter web loads its CanvasKit Wasm from Google's static hosting, `www.gstatic.com`, using `fetch`, and my `connect-src` directive did not include it. The policy was doing exactly what I told it to do; I had just told it the wrong thing.
+
+The fix was to add `www.gstatic.com`, `*.gstatic.com`, and `fonts.gstatic.com` to the policy, redeploy, and verify in a real browser session, not just by checking headers. I opened the live app, saw my actual account data, opened a vocabulary list, and tapped the pronunciation button on words like "annual" and "budget". Only then did I call the deploy good. A header check would have passed the broken version too, which is a lesson I will not forget: for a web app, verified means opened and used.
+
+## Switching to a Wasm build
+
+With headers and CSP sane, the remaining weight was the JavaScript build itself. Flutter supports compiling to WebAssembly with the Skwasm renderer, so I rebuilt:
+
+```bash
+flutter build web --wasm --no-source-maps
+firebase deploy
+```
+
+The size difference was immediate. `main.dart.wasm` came out at 2,853,604 bytes, compared with 3,435,783 bytes for `main.dart.js` in the JavaScript build, roughly 17% smaller, and Wasm also parses and starts faster than an equivalent bundle of JavaScript because the browser skips much of the parse-and-optimise work. Firebase served it with the correct `application/wasm` content type under the same immutable caching rule, and I deliberately kept `Cross-Origin-Opener-Policy: same-origin-allow-popups` rather than tightening isolation further, since the single-threaded Skwasm build does not need `SharedArrayBuffer` and I did not want to break popup-based sign-in flows for a theoretical gain.
+
+## The numbers after
+
+The final PageSpeed run scored 65 on mobile and 65 on desktop. Mobile First Contentful Paint and Largest Contentful Paint both came in at 0.8 seconds, a different universe from a report that previously could not register an LCP at all. Total Blocking Time was still 1,450 ms, which is honest evidence that the remaining cost is JavaScript and engine execution on the main thread, not network transfer. The download was no longer the problem; the CPU was.
+
+That is where I chose to stop. The diagnostics pointed at engine initialisation work I cannot remove without removing Flutter itself. Deferring heavy features such as statistics charts remained an option, but a verified 65 with fast paint times was a sensible place to pause.
+
+## What I learned
+
+Performance work on Flutter web is mostly not Flutter work. It is release builds instead of debug builds, a static splash so first paint means something, cache headers that respect which files change and which do not, and a CSP written with knowledge of where the engine actually loads from, especially gstatic in `connect-src`. The Wasm build was the single biggest technical win, smaller and faster to start, but it only paid off after the hosting layer stopped fighting the browser. And above all: measure with PageSpeed before and after, and verify every deploy by opening the real app, because the most dangerous deploy I shipped passed every check except actually working.

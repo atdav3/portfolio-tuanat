@@ -1,0 +1,76 @@
+---
+title: "Building a Swing GUI That Does Not Look Dated"
+publishedAt: "2026-02-09"
+author: "Trần Anh Tuấn"
+summary: "How I gave a Java Swing banking app a modern feel with six focused tabs, one BIDV brand colour, a single shared refresh method, and proper UTF-8 handling for Vietnamese text."
+image: "https://www.pchardwarepro.com/wp-content/uploads/2025/09/Como-restaurar-el-registro-de-Windows-11-1.jpg"
+---
+
+# Building a Swing GUI That Does Not Look Dated
+
+People assume Swing looks dated by default, and honestly, the default grey windows invite that judgement. When I added a graphical interface to my Java banking project, I did not want a demo that looked like it shipped in 2005. I wanted something a bank clerk could plausibly sit in front of: calm colours, predictable layout, and Vietnamese text that rendered correctly everywhere. Swing can do that. You just have to make every visual decision deliberately instead of accepting the defaults.
+
+## Start with structure: six tabs, one job each
+
+The application, `MainGUI`, is a single window with a `JTabbedPane` containing six tabs: Overview, Customers, Accounts, Transactions, Statements, and Statistics. Each tab answers one question. Overview shows totals at a glance. Customers and Accounts are where records are created and deleted. Transactions handles deposits, withdrawals, and transfers. Statements shows the history for one selected account, and Statistics aggregates balances, interest, and fees across the bank.
+
+That separation did more for usability than any styling. In my earlier console version, every operation lived in one menu flow, and finding anything meant remembering a path. With tabs, the structure is visible all the time. I also enforced two business rules directly in the interface logic: a customer cannot be deleted while they still own accounts, and an account can only be deleted when its balance is exactly zero. The buttons exist, but the application refuses politely with a message instead of corrupting data.
+
+Nine GUI classes support the window, bringing the project to nineteen source files in total. Each tab is its own panel class, which kept files small enough to debug without scrolling forever.
+
+## One brand colour, used consistently
+
+The fastest way to make Swing look amateur is random colour. I picked one brand colour and committed to it: BIDV green, `#00684B`, used for the header areas, tab accents, primary buttons, and table headers. Everything else stays neutral: white content backgrounds, light grey separators, dark text.
+
+```java
+public class UiTheme {
+    public static final Color BRAND = new Color(0x00, 0x68, 0x4B); // #00684B
+    public static final Color BACKGROUND = new Color(0xF5, 0xF6, 0xF5);
+    public static final Font TITLE_FONT = new Font("Segoe UI", Font.BOLD, 16);
+    public static final Font BODY_FONT = new Font("Segoe UI", Font.PLAIN, 13);
+}
+```
+
+Centralising this in one theme class mattered more than the specific shade. When I wanted to adjust the green, I changed one constant and all six tabs followed. Consistency is what the eye reads as "designed": the same font, the same padding rhythm, the same button height, repeated everywhere. I also set row heights and margins on tables explicitly, because cramped default tables are the other instant giveaway of an unfinished Swing app.
+
+## The refresh problem, and one shared solution
+
+A multi-tab interface has a quiet trap: stale data. Deposit money in the Transactions tab, switch to Overview, and the totals must already include it. Early on, each panel refreshed itself, and inevitably one forgot.
+
+The fix was a single method on the main window:
+
+```java
+public void lamMoiTatCa() {
+    overviewPanel.refresh();
+    customerPanel.refresh();
+    accountPanel.refresh();
+    statementPanel.refresh();
+    statisticsPanel.refresh();
+}
+```
+
+Every mutating action, deposit, withdrawal, transfer, creating or deleting a customer or account, ends by calling `lamMoiTatCa()`. Each panel re-reads from the same in-memory bank object, so there is exactly one source of truth and no tab can drift. It costs a few redundant table rebuilds on small data, which is a trade I will take every time over inconsistent screens. Correctness you can see beats cleverness you cannot.
+
+## Vietnamese text and the UTF-8 trap
+
+Halfway through, my Vietnamese labels turned into mojibake in some runs and looked fine in others. The cause was encoding: source files, the compiler, and the runtime each had an opinion, and they disagreed. I converted all nineteen source files to UTF-8 with accented Vietnamese written directly in the strings, then pinned the runtime encoding in my launch configuration:
+
+```json
+{
+  "type": "java",
+  "name": "MainGUI",
+  "request": "launch",
+  "mainClass": "MainGUI",
+  "vmArgs": "-Dfile.encoding=UTF-8"
+}
+```
+
+After that change I recompiled everything from scratch. The build exited cleanly, the window opened without errors, and my earlier automated suites still passed, 16 out of 16 and 17 out of 17, which told me the encoding conversion had not silently damaged any logic. The lesson generalises: if your application displays non-English text, set the encoding explicitly in the files, the editor, and the JVM flags. "It worked on my machine" usually means one of the three was quietly doing you a favour.
+
+## Verify by running, not by reading
+
+I treated the GUI like any other deliverable: compile with exit code zero, launch `MainGUI`, click through all six tabs, perform a deposit and a transfer, and confirm the other tabs updated. Reading layout code tells you what should happen; only running it tells you a panel was added to the wrong container or a refresh call is missing. Two of my real bugs, a statement list that did not update after a transfer and a statistics total that lagged one action behind, only appeared during that click-through, and both traced back to the refresh discipline above.
+
+## Key takeaways
+
+Swing looks dated when you accept its defaults, not because the toolkit forces it. Pick one brand colour, in my case `#00684B`, define it once, and repeat it without improvisation. Give each tab a single responsibility so users can see the structure of the program. Synchronise views through one shared refresh method called after every mutation. And pin UTF-8 end to end when your UI speaks Vietnamese, then prove all of it by compiling, launching, and clicking, not by trusting the code on the page.

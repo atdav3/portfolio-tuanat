@@ -1,0 +1,49 @@
+---
+title: "PageSpeed Optimization: Reading a Lighthouse Report Properly"
+publishedAt: "2026-05-11"
+author: "Trần Anh Tuấn"
+summary: "How I read a PageSpeed Insights and Lighthouse report without chasing the score blindly, using VocabGo's journey from a NO_LCP error to a mobile score of 65 with 1,450 ms of Total Blocking Time as the running example."
+image: "https://techformator.pl/wp-content/uploads/2012/02/speed.jpg"
+---
+
+# PageSpeed Optimization: Reading a Lighthouse Report Properly
+
+The first time I ran PageSpeed Insights on VocabGo, my Flutter web vocabulary app, the mobile report gave me an error instead of a score: NO_LCP. That taught me to stop reading Lighthouse like a verdict. A report is a diagnostic instrument, not a grade. My app now scores 65 on mobile and 65 on desktop, and I consider that a success, for reasons this post explains.
+
+## The four scores are four different questions
+
+A Lighthouse report opens with four category scores: Performance, Accessibility, Best Practices, and SEO. They are independent audits sharing a page. Performance measures loading and responsiveness. Accessibility checks whether people using assistive technology can operate the page. Best Practices covers security and modern platform usage, things like serving over HTTPS and avoiding deprecated APIs. SEO verifies crawlability basics such as a readable `robots.txt` and meta information.
+
+On VocabGo, SEO reached 100 after I fixed a hosting rewrite that was serving HTML instead of my real `robots.txt`, while Performance sat at 65. Blur the four numbers into one feeling about "site quality" and you will fix the wrong things.
+
+## The metrics that carry the Performance score
+
+Performance is built from lab metrics, and four of them explain almost everything I saw. First Contentful Paint, FCP, is when the browser first renders any content; it tells the user the page is alive. Largest Contentful Paint, LCP, is when the largest content element appears; it is the closest proxy for "the page has loaded" from a user's perspective, and it is the metric my first report could not even measure, hence NO_LCP. Total Blocking Time, TBT, totals the time the main thread was blocked by long tasks between first paint and interactivity; it predicts how sluggish the page feels when tapped. Cumulative Layout Shift, CLS, measures visual instability, content jumping as late resources arrive.
+
+After my fixes, VocabGo's mobile run showed FCP and LCP both at 0.8 seconds, which told me the loading path, hosting, caching, and first paint, was healthy. TBT was 1,450 ms, which told me the remaining problem was completely different: main-thread execution, the Flutter engine and my compiled code competing for the CPU on a mid-range simulated phone. Same report, two opposite conclusions, depending on which metric you read. That is why you never summarise a report with its headline number alone.
+
+## Lab data is a simulation, field data is reality
+
+PageSpeed Insights shows two kinds of evidence and labels them clearly. Lab data comes from Lighthouse running the page under controlled, simulated conditions: a throttled network and an emulated mid-tier device. It is reproducible, which makes it perfect for comparing before and after a change. Field data, the Chrome User Experience Report, aggregates what real visitors experienced over the previous 28 days. It is truth, but slow truth, and a new or low-traffic site may have none.
+
+Lab data drives my optimisation loop: change one thing, rerun, compare. Field data tells me whether improvements mattered to actual users. Confusing them leads to bad arguments, like dismissing a lab regression because "the site feels fast on my phone", when my phone is a flagship on office Wi-Fi and the lab profile deliberately is not.
+
+## Opportunities, diagnostics, and passed audits
+
+Below the metrics, Lighthouse lists opportunities, diagnostics, and passed audits. Opportunities estimate savings from specific fixes, such as removing unused JavaScript. Diagnostics explain conditions without promising a saving, for example long main-thread tasks. I also scan passed audits to confirm nothing I rely on has silently regressed.
+
+For VocabGo, the diagnostics pointed at engine initialisation and script execution, not images or network waterfalls. My bottleneck was structural, the cost of booting a Flutter engine in a browser, so I stopped wasting time compressing assets already cached immutably for a year.
+
+## A sane order of attack
+
+My priority order is now fixed. First, fix loading fundamentals: a proper release build, correct cache headers, and a first paint that is not blank; these move FCP and LCP. Second, reduce initial JavaScript or Wasm size and execution, because that drives TBT. Third, break up long tasks and defer features not needed on the first screen. Only then chase smaller opportunities.
+
+That is why I switched VocabGo to a Wasm build only after fixing its hosting headers. The Wasm bundle, 2,853,604 bytes versus 3,435,783 bytes for JavaScript, helped download and start-up, but would have been masked if browsers still re-downloaded everything on every visit.
+
+## Knowing when to stop
+
+A mobile score of 65 with LCP at 0.8 seconds and TBT at 1,450 ms tells a clear story: the page arrives fast, then works hard on the CPU. Pushing further would mean restructuring feature loading, real engineering with regression risk, for a number users would never perceive as clearly as that fast first paint. Scores also move between runs; treating 65 versus 68 as meaningful is chasing noise. I set a target in user terms, hit it, verified it, and stopped.
+
+## Key takeaways
+
+Read the four Lighthouse categories separately; never let one score speak for the others. Learn what FCP, LCP, TBT, and CLS each measure, because the fix for a paint problem is unrelated to the fix for a blocking problem. Use lab data to iterate and field data to validate, and do not argue with one using the other. Work opportunities in order of user impact: loading first, execution second, polish last. And set your stopping point before you start, in seconds your users can feel, not in points a simulated phone awards. A report read properly tells you not just what to fix, but what to leave alone.

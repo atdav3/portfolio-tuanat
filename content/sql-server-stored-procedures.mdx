@@ -1,0 +1,82 @@
+---
+title: "SQL Server Stored Procedures for Real Projects"
+publishedAt: "2025-09-08"
+author: "Trần Anh Tuấn"
+summary: "Why every database call in CafeManagement goes through a stored procedure, how I name and parameterise them, and how transactions and THROW keep sales and stock consistent."
+image: "https://images.squarespace-cdn.com/content/5fde57661091525336544b13/6014b9d5-72c7-4567-8caa-93897c32e2ef/data-technology.png?content-type=image%2Fpng"
+---
+
+# SQL Server Stored Procedures for Real Projects
+
+In CafeManagement, my C# WinForms coffee shop system, the application never sends ad-hoc SQL to SQL Server. Not for a login lookup, not for a quick report, not for a "simple" update. Every single read and write goes through a stored procedure. That decision shaped the whole data layer, and after building more than a hundred procedures for this project, I would make the same choice again — for reasons that are practical, not dogmatic.
+
+## Why I routed everything through procedures
+
+The first reason is a single point of truth. The rule "stock is deducted only when an order is fully paid" is enforced inside the payment procedure itself, so no present or future client can bypass it by forgetting a check. The second reason is permission hygiene: the application login can be granted EXECUTE on procedures without direct table permissions, which shrinks the damage if credentials leak. The third reason is change management. When I added preparation tracking at the order-line level — columns like `IsPrepared`, `PreparedAt`, and `PreparedByUserId` — I updated the affected procedures and the DAL mapping, and the rest of the application kept working against the same contract.
+
+Procedures also make performance work honest. I can open the actual execution plan for the exact code path the app runs, instead of guessing which generated query a tool produced.
+
+## A naming convention that scales
+
+I named every procedure `sp_Module_Action`, for example `sp_Order_Create`, `sp_Order_Pay`, `sp_Customer_GetAll`, `sp_Report_BestSellers`, and `sp_Preparation_GetQueue`. The module prefix groups related procedures in SQL Server Management Studio, and the verb tells you the intent before you open the body. When a teammate asks "where does the best-sellers report come from?", the name is the answer. Consistency matters more than the specific pattern: pick one, apply it to procedure number one and procedure number one hundred alike.
+
+## Parameterisation is the injection defence
+
+A stored procedure is not automatically safe. It is safe because every value arrives as a parameter, never as concatenated text. On the C# side I always use `CommandType.StoredProcedure` with typed parameters, and inside the procedure I never build dynamic SQL from user input. A customer search looks like this in practice: the name typed at the till becomes `@Keyword`, compared with `LIKE` inside the procedure. There is simply no string for an attacker to break out of, because the query text never changes.
+
+## Transactions where money and stock meet
+
+The payment flow is where correctness matters most. Paying an order must mark the order as Paid, record the payment, and deduct ingredient stock — all of it, or none of it. I put that transaction inside the procedure, close to the data:
+
+```sql
+CREATE PROCEDURE sp_Order_Pay
+    @OrderId    INT,
+    @AmountPaid DECIMAL(18, 2),
+    @PaidBy     INT
+AS
+BEGIN
+    SET NOCOUNT ON;
+    BEGIN TRY
+        BEGIN TRANSACTION;
+
+        DECLARE @Total DECIMAL(18, 2);
+        SELECT @Total = TotalAmount
+        FROM Orders
+        WHERE OrderId = @OrderId AND Status = 'Open';
+
+        IF @Total IS NULL
+            THROW 50001, 'Order does not exist or is not open.', 1;
+
+        IF @AmountPaid < @Total
+            THROW 50002, 'Order must be paid in full before stock is deducted.', 1;
+
+        UPDATE Orders
+        SET Status = 'Paid', PaidAt = SYSDATETIME(), PaidBy = @PaidBy
+        WHERE OrderId = @OrderId;
+
+        -- Deduct ingredients according to each recipe line
+        UPDATE i
+        SET i.StockQuantity = i.StockQuantity - (od.Quantity * r.QuantityRequired)
+        FROM Ingredients i
+        JOIN Recipes r      ON r.IngredientId = i.IngredientId
+        JOIN OrderDetails od ON od.MenuItemId = r.MenuItemId
+        WHERE od.OrderId = @OrderId;
+
+        COMMIT TRANSACTION;
+    END TRY
+    BEGIN CATCH
+        IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+        THROW;
+    END CATCH
+END
+```
+
+Two details matter here. `THROW` with a custom error number gives the application a precise, catchable failure instead of a silent wrong state. And the `BEGIN CATCH` block rolls back before re-throwing, so a half-paid order with half-deducted stock can never be committed.
+
+## Handling errors on the application side
+
+Because the procedure raises real errors, the DAL can catch `SqlException`, log the procedure name and error number, and let the business layer translate it into a message a cashier understands — "order already paid" rather than a stack trace. I keep user-facing wording in the BUS layer and raw error detail in an error log table, which the Admin role can review.
+
+## What I learned
+
+Stored procedures reward discipline and punish improvisation. The wins — one enforcement point for business rules, a small permission surface, plans I can actually tune — only appear when the rule is absolute: no inline SQL, no exceptions for "just this once" queries. The cost is versioning: procedures live in the database, so I keep every `CREATE`/`ALTER` script in the repository alongside the C# code and treat a procedure change like an API change. Named consistently, parameterised always, and transactional where money moves, procedures turned my database from a passive store into the most reliable layer of the whole system.
