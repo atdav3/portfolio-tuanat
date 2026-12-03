@@ -1,0 +1,41 @@
+---
+title: "TypeScript Tips for Better Code"
+publishedAt: "2026-11-28"
+author: "Trần Anh Tuấn"
+summary: "Small TypeScript habits with outsized returns: strict mode, discriminated unions, unknown over any, and letting inference do the work."
+image: "https://velog.velcdn.com/images/griteach/post/04b1cc4d-cec2-4a24-a81c-35d9b43a7a0b/image.jpeg"
+---
+
+# TypeScript Tips for Better Code
+
+TypeScript pays off when it models your domain honestly. These are the tips that changed my code the most.
+
+## Turn on strict mode and keep it on
+
+`strict: true` catches null and undefined bugs at compile time, where they are cheap. Fixing the errors it surfaces almost always improves the design, not just the types.
+
+## Prefer unknown over any
+
+`any` disables the type checker for everything it touches. `unknown` forces a check before use, which is exactly what you want for data from APIs, JSON, and user input.
+
+## Use discriminated unions for state
+
+```ts
+type RequestState<T> =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "success"; data: T }
+  | { status: "error"; error: string };
+```
+
+The compiler now guarantees you cannot read `data` before it exists.
+
+## Let inference work, annotate boundaries
+
+Annotate function parameters and public return types; let local variables be inferred. Types at the boundaries document the contract, inference inside keeps the code readable.
+
+## Make illegal states unrepresentable
+
+If two fields must never coexist, do not model them as two optional fields. Model the alternatives as a union so the wrong combination cannot be expressed at all.
+
+None of these tips require advanced generics. They are defaults - and defaults are what shape a codebase.

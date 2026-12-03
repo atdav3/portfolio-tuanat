@@ -4,6 +4,7 @@
 /node_modules
 /.pnp
 .pnp.js
+.yarn/install-state.gz
 
 # testing
 /coverage
@@ -23,11 +24,12 @@
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
-.pnpm-debug.log*
 
 # local env files
 .env*.local
 .env
+.env.*
+!.env.example
 
 # vercel
 .vercel
@@ -35,5 +37,12 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+.content-collections
 
-.contentlayer
+# local dynamic data (admin panel, machine-local only)
+/data/*.json
+/data/*.jsonl
+!/data/db.seed.json
+
+# Headless-Chrome screenshot scratch (never commit browser profiles)
+shots-check/

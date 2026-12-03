@@ -1,0 +1,117 @@
+---
+title: "Next.js App Router Patterns I Use Every Day"
+publishedAt: "2025-04-14"
+author: "Trần Anh Tuấn"
+summary: "The App Router patterns I reach for daily: nested layouts, route groups, loading and error boundaries, Server Actions, and the metadata API, with the folder structure behind them."
+image: "https://www.anura.io/hubfs/ASSETS-Images/Back%20view%20of%20modern%20programmer%20sitting%20and%20writing%20code%20in%20dark%20room.jpeg"
+---
+
+# Next.js App Router Patterns I Use Every Day
+
+After a year of building almost everything with the Next.js App Router, a small set of patterns covers ninety percent of my work. None of them are exotic. What matters is applying them consistently, so a new page in my projects always lands in a predictable place.
+
+## Nested layouts that persist
+
+A `layout.tsx` wraps its segment and all children, and — crucially — it does not re-render on navigation between sibling pages. I put shared chrome there: the header in the root layout, the sidebar in `app/dashboard/layout.tsx`, tab navigation in a settings layout. Because layouts preserve state, a sidebar's scroll position and an expanded menu survive page changes.
+
+I keep layouts as Server Components and fetch shared data there once, for example the current user for the header. One warning from experience: a layout cannot access `searchParams`, and reading `headers()` or `cookies()` in a layout opts that route into dynamic rendering, so I check before adding auth reads high in the tree.
+
+## Route groups for organization without URLs
+
+Folders in parentheses, like `(marketing)` and `(app)`, organize routes without appearing in the URL. I use them to give two sections different root layouts from the same `app/` folder:
+
+```text
+app/
+  (marketing)/
+    layout.tsx      # public header and footer
+    page.tsx        # /
+    blog/page.tsx   # /blog
+  (app)/
+    layout.tsx      # sidebar shell
+    dashboard/page.tsx
+  api/
+  globals.css
+```
+
+Route groups also let me colocate section-specific components in a `_components` private folder (the underscore prefix opts it out of routing) instead of dumping everything into a global `components/` directory.
+
+## loading.tsx and error.tsx as defaults, not afterthoughts
+
+Dropping a `loading.tsx` next to a `page.tsx` automatically wraps the page in a React `Suspense` boundary. I make the skeleton match the real layout's dimensions, otherwise the content shift on load is worse than a spinner. For slow subsections I prefer granular `<Suspense>` boundaries inside the page, so the fast parts render immediately.
+
+An `error.tsx` must be a Client Component because it receives a `reset` function:
+
+```tsx
+// app/dashboard/error.tsx
+"use client";
+
+export default function Error({
+  error,
+  reset,
+}: {
+  error: Error & { digest?: string };
+  reset: () => void;
+}) {
+  return (
+    <div>
+      <p>Something went wrong: {error.message}</p>
+      <button onClick={reset}>Try again</button>
+    </div>
+  );
+}
+```
+
+The `digest` is what I log and search for in server logs, since production error messages are redacted. A `global-error.tsx` at the root catches failures in the root layout itself, but it must define its own `<html>` and `<body>` tags — I forgot that once and the fallback page rendered unstyled.
+
+## Parallel routes, at the level I actually use them
+
+Parallel routes use `@slot` folders rendered into a layout's props, so two independent page trees can share one screen — a dashboard with `@analytics` and `@feed` slots, each with its own `loading.tsx` and error state. I use them sparingly, mainly for dashboards and for modal patterns with intercepted routes. The concept worth remembering is that slots fail and load independently; if I do not need that independence, a plain component is simpler.
+
+## Server Actions for mutations
+
+For form submissions I skip API routes and use Server Actions — async functions marked `'use server'`, usually in a separate `actions.ts` file so I can import them into Server Components:
+
+```ts
+// app/posts/actions.ts
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+
+export async function createPost(formData: FormData) {
+  const title = String(formData.get("title") ?? "").trim();
+  if (!title) throw new Error("Title is required");
+  // insert into the database here
+  revalidatePath("/posts");
+  redirect("/posts");
+}
+```
+
+I validate inside the action even if the form validates on the client, because actions are reachable as HTTP endpoints. After a mutation I call `revalidatePath` or `revalidateTag`, and for interactive feedback I pair the action with `useActionState` to surface errors without a full page error.
+
+## The metadata API instead of head tags
+
+I never write `<head>` manually anymore. A static export covers most pages, and `generateMetadata` handles dynamic ones:
+
+```ts
+import type { Metadata } from "next";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  return { title: slug.replaceAll("-", " "), description: `Notes on ${slug}` };
+}
+```
+
+In recent Next.js versions `params` is a promise and must be awaited — code written for the old synchronous API is the most common upgrade break I see. I set `metadataBase` once in the root layout so Open Graph image URLs resolve correctly in production.
+
+## My working folder structure
+
+Inside each route segment I keep `page.tsx` thin — it reads params, fetches, and composes. Queries live in `lib/queries`, actions in the segment's `actions.ts`, and UI in `_components`. If a file is imported by only one route, it lives next to that route. That single rule ended most of my "where does this go?" debates.
+
+## Key takeaways
+
+Layouts for persistence, route groups for structure, `loading.tsx` and `error.tsx` on every meaningful segment, Server Actions for mutations with server-side validation, and typed metadata instead of manual head tags. These five habits make my App Router projects boring in the best way: predictable to navigate, predictable to debug, and easy to hand to another developer.

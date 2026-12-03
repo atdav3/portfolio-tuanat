@@ -1,0 +1,64 @@
+---
+title: "Role-Based Access Control in Desktop Apps"
+publishedAt: "2025-11-10"
+author: "Trần Anh Tuấn"
+summary: "How CafeManagement implements database-driven RBAC for five roles — Admin, Manager, Cashier, Barista, and Waiter — with permissions loaded at login, enforced in both the GUI and the business layer, and written to an audit log."
+image: "https://i.pinimg.com/originals/07/30/52/073052627ce207b36b2657e09f552a2d.jpg"
+---
+
+# Role-Based Access Control in Desktop Apps
+
+Desktop applications have a quiet security problem: once the executable is on someone's machine, it is tempting to treat the user interface as the security boundary. It is not. In CafeManagement, my WinForms coffee shop system, I built role-based access control the way I would for a server application — permissions stored in SQL Server, loaded at login, and enforced in two places — because a hidden button is a convenience, not a control.
+
+## Five roles, defined by the work
+
+The shop runs with five roles. Admin configures the system. Manager runs the business day to day: menu, prices, reports, staff. Cashier works the point of sale and takes payment. Barista works the preparation queue, marking each order line as prepared. Waiter serves tables and opens orders. These roles came from the real workflow of one small shop with one counter, and keeping them close to real jobs made every permission decision easier: I could always ask, "does a person doing this job need this action?"
+
+## Permissions live in the database
+
+Instead of hard-coding role checks in C#, I store the model in three tables: `Roles`, `Permissions`, and `RolePermissions` joining them. A permission is a named capability such as `PayOrders`, `PrepareOrders`, `ViewAllReports`, `ManageUsers`, or `ViewAuditLog`. Granting or revoking access is a data change an Admin can make in a management screen, followed by the affected user logging in again — no recompile, no redeploy.
+
+```sql
+-- Does role @RoleId hold permission @PermissionKey?
+SELECT COUNT(*)
+FROM RolePermissions rp
+JOIN Permissions p ON p.PermissionId = rp.PermissionId
+WHERE rp.RoleId = @RoleId
+  AND p.PermissionKey = @PermissionKey;
+```
+
+At login, a stored procedure returns the full permission set for the user's role, and the application holds it in a session object for the lifetime of that login.
+
+## Enforcement in two layers
+
+The GUI uses the permission set to shape the interface: menu items and buttons the role cannot use are hidden or disabled, so a Barista opening the app lands on the preparation queue and never sees pricing screens at all. That is good usability — people are not tempted or confused by actions they cannot perform.
+
+But the real check happens again in the business layer, on every call:
+
+```csharp
+public Result CancelOrder(int orderId, UserSession user)
+{
+    if (!user.HasPermission("CancelOrder"))
+    {
+        _auditLog.Write(user.UserId, "CancelOrder.Denied", orderId);
+        return Result.Fail("You do not have permission to cancel orders.");
+    }
+    _orderRepository.CancelOrder(orderId, user.UserId);
+    _auditLog.Write(user.UserId, "CancelOrder", orderId);
+    return Result.Ok();
+}
+```
+
+This matters because GUI state can be stale or manipulated, and because the BUS is also called by test harnesses and future screens. If a rule exists only in a form, it exists nowhere reliable.
+
+## The audit log closes the loop
+
+Every sensitive action — cancelling an order, changing a price, editing permissions, viewing the audit log itself — writes a row with the user, the action, the target, and a timestamp. When something looks wrong at the end of the day, the question "who did this?" has an answer that does not depend on anyone's memory. Denied attempts are logged too; a cashier repeatedly hitting a Manager-only action is information a manager wants.
+
+## The lesson about Admin
+
+The most interesting decision was what Admin should *not* have. My Admin role holds only system permissions: system configuration, permission management, audit and error logs, and backup. It holds no business permissions — an Admin account cannot sell, pay, or prepare orders. Early in the design I had given Admin everything "because it is the admin", and reversed it: the account that can rewrite everyone's permissions should not also be able to quietly run the till. Separating system power from business power is the single most valuable RBAC decision I made, and it costs nothing but a few rows in `RolePermissions`.
+
+## What I learned
+
+RBAC works when it is boring and consistent: named permissions, one loading point at login, checks in the business layer for every sensitive call, and an audit trail that makes the system accountable. I also learned to verify it empirically — I smoke-tested the permission matrix role by role against the real database rather than trusting the design document, and that testing caught mismatches my code review had missed. Hide in the GUI for clarity, enforce in the BUS for safety, store in the database for flexibility, and log everything that matters.

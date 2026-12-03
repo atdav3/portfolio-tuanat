@@ -1,0 +1,114 @@
+---
+title: "Docker Basics for Web Developers"
+publishedAt: "2026-07-13"
+author: "Trần Anh Tuấn"
+summary: "The Docker concepts that actually matter for day-to-day web development: images, containers and volumes, a multi-stage Dockerfile for a Next.js app, Compose with a database, and the mistakes I kept making."
+image: "https://i.pinimg.com/originals/2d/00/7b/2d007b465f2269b92cbe2fcb0027df9b.jpg"
+---
+
+# Docker Basics for Web Developers
+
+## Why I finally learned Docker
+
+"It works on my machine" stopped being funny the day a project ran perfectly on my laptop and failed on a teammate's machine because of a different Node version and a missing system library. Docker fixed that by packaging the app together with its runtime, so the environment that runs in development is the same one that runs in production. This is the mental model and the setup I wish someone had given me at the start.
+
+## Image vs container vs volume
+
+These three words cause most of the confusion, so I keep the definitions blunt:
+
+- An **image** is a read-only template: your code, the runtime, and dependencies, frozen into layers. You build it once and share it through a registry.
+- A **container** is a running instance of an image, with a thin writable layer on top. You can start ten containers from one image; deleting a container deletes that writable layer.
+- A **volume** is storage that lives outside the container's writable layer, managed by Docker. It survives container deletion, which is why databases must use volumes — otherwise your data disappears the first time you recreate the container.
+
+```bash
+docker build -t my-app .        # build an image
+docker run -p 3000:3000 my-app  # start a container from it
+docker ps                       # list running containers
+docker volume ls                # list volumes
+```
+
+## A multi-stage Dockerfile for Next.js
+
+A naive Dockerfile copies everything and ships a huge image including dev dependencies and build tools. A multi-stage build separates building from running: the final stage only contains the production output.
+
+```dockerfile
+# Stage 1: install dependencies
+FROM node:20-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+
+# Stage 2: build the app
+FROM node:20-alpine AS builder
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY . .
+RUN npm run build
+
+# Stage 3: production runtime
+FROM node:20-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=builder /app/public ./public
+COPY --from=builder /app/.next/standalone ./
+COPY --from=builder /app/.next/static ./.next/static
+EXPOSE 3000
+CMD ["node", "server.js"]
+```
+
+For this to work, Next.js needs `output: "standalone"` in `next.config.js`, which produces a minimal server with only the dependencies actually used. My images dropped from over 1 GB to roughly 200 MB.
+
+## Docker Compose with a database
+
+Real apps are never just one process. Compose describes the whole stack in one file and wires the services together on a private network, where each service is reachable by its name:
+
+```yaml
+services:
+  web:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgres://app:secret@db:5432/appdb
+    depends_on:
+      - db
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: app
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: appdb
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:
+```
+
+Note the hostname `db` in the connection string — inside the Compose network, service names work as DNS names. `docker compose up --build` now starts everything with one command.
+
+## Do not forget .dockerignore
+
+Without a `.dockerignore`, the build context sends your whole directory — including `node_modules` and `.git` — to the Docker daemon, which is slow and can corrupt the image. Mine always contains at least:
+
+```
+node_modules
+.next
+.git
+.env*.local
+npm-debug.log
+```
+
+## Mistakes I kept making
+
+**Host node_modules leaking into the image.** If you copy the whole directory before installing, your host's `node_modules` (built for the wrong OS or architecture) overwrites the container's clean install and produces bizarre native-module errors. Fix: copy only the lockfile first, run `npm ci`, and rely on `.dockerignore`.
+
+**Missing environment variables.** The app builds fine but crashes at runtime because a variable existed in my shell, not in the container. Containers inherit nothing from your terminal. Pass variables explicitly with `environment:` in Compose or `--env-file .env` in `docker run`, and fail fast at startup if a required one is absent.
+
+**Port mapping confusion.** `EXPOSE 3000` alone does not make the app reachable; it is documentation. The actual publishing happens with `-p 3000:3000`, where the first number is the host port and the second is the container port. When a page "does not load", I check `docker ps` to see whether the mapping exists before debugging the app.
+
+**Editing code and seeing no change.** A container runs the image as built. Either rebuild after changes, or mount the source as a volume during development — and know which mode you are in.
+
+## Key takeaways
+
+Images are templates, containers are running instances, and volumes are the only safe home for data. A multi-stage Dockerfile keeps production images small, Compose turns a multi-service stack into one command, and `.dockerignore` plus explicit environment variables prevent the three bugs I hit most often. Docker has a learning curve, but for web developers these basics already remove an entire category of "works on my machine" problems.

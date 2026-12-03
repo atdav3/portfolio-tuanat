@@ -1,0 +1,114 @@
+---
+title: "TypeScript Strict Mode Survival Guide"
+publishedAt: "2026-09-14"
+author: "Trần Anh Tuấn"
+summary: "A deep dive into the strict flag family — strictNullChecks, noImplicitAny, strictFunctionTypes, exactOptionalPropertyTypes and noUncheckedIndexedAccess — plus how I enable strict mode on legacy projects step by step and handle null properly instead of abusing non-null assertions."
+image: "https://www.freecodecamp.org/news/content/images/2023/11/part-5.png"
+---
+
+# TypeScript Strict Mode Survival Guide
+
+## Strict is a family, not a switch
+
+Most developers know `strict: true` turns "everything" on. Fewer can name what "everything" contains, which is a problem when you inherit a project where someone enabled half of it, or when an error mentions a rule you have never heard of. This guide goes flag by flag, then covers the migration strategy that let me turn strict on in an existing codebase without a month-long freeze.
+
+## strictNullChecks: null becomes a real value
+
+With this flag, `null` and `undefined` are no longer assignable to every type. A function that can fail must say so in its signature, and callers must deal with it:
+
+```ts
+// Before: crash waiting to happen
+function findUser(id: string): User { /* may return undefined */ }
+const name = findUser(id).name;
+
+// After: the type forces a check
+function findUser(id: string): User | undefined { /* ... */ }
+const user = findUser(id);
+if (!user) throw new Error(`Unknown user ${id}`);
+const name = user.name; // narrowed, safe
+```
+
+## noImplicitAny: silence is not a type
+
+Without it, an unannotated parameter silently becomes `any` and type checking quietly stops at exactly the boundaries where bugs enter. With it, you must declare intent — a real type, `unknown` for untrusted input, or an explicit `any` that reviewers can challenge:
+
+```ts
+// Error under noImplicitAny
+function total(items) { /* items: implicit any */ }
+
+// Fixed
+function total(items: readonly number[]): number {
+  return items.reduce((sum, n) => sum + n, 0);
+}
+```
+
+## strictFunctionTypes: callbacks stop lying
+
+This flag makes function parameter types contravariant — a fancy word for a practical check. A handler that accepts only `MouseEvent` cannot be used where an `Event` handler is expected, because the caller might pass a keyboard event:
+
+```ts
+type EventHandler = (e: Event) => void;
+// Error: (e: MouseEvent) => void is not assignable under strictFunctionTypes
+const handler: EventHandler = (e: MouseEvent) => console.log(e.clientX);
+```
+
+Methods declared with method syntax are exempt (they stay bivariant) for compatibility, which is worth knowing when an interface seems to escape the rule.
+
+## exactOptionalPropertyTypes: optional is not undefined
+
+Normally, `nickname?: string` also accepts an explicit `nickname: undefined`. This flag separates the two ideas: an optional property may be *absent*, but if present it must be a `string`:
+
+```ts
+interface Profile { nickname?: string }
+const a: Profile = {};                       // ok
+const b: Profile = { nickname: undefined };  // error with the flag on
+```
+
+This matters when your code distinguishes "not provided" from "provided as empty" — for example, PATCH endpoints where an absent field means "leave unchanged".
+
+## noUncheckedIndexedAccess: indexes can miss
+
+Indexing an array or record normally claims the element exists. This flag adds `| undefined` to every index access, because at runtime keys miss all the time:
+
+```ts
+const colors: Record<string, string> = { primary: "#333" };
+const c = colors[theme];        // string | undefined now
+const safe = colors[theme] ?? "#000";
+```
+
+It produces the most new errors of any flag, and also catches the most real bugs — configuration lookups and cache reads are exactly where I had silent `undefined` leaks.
+
+## Enabling strict on a legacy project, step by step
+
+Turning on `strict: true` in a 500-error codebase and fixing everything at once is how migrations die. My order:
+
+1. Enable `noImplicitAny` first; its fixes are mechanical annotations.
+2. Enable `strictNullChecks` next, module by module, fixing real null paths.
+3. Add the remaining strict family flags, then `noUncheckedIndexedAccess` and `exactOptionalPropertyTypes` last — they are not part of `strict` and change the most code.
+4. Use per-file `// @ts-strict-ignore` (via the `ts-strict` tooling pattern) or temporary directory-level overrides in `tsconfig` to keep the build green while you work through the backlog.
+
+The rule throughout: never lower a flag to silence an error you have not understood.
+
+## Handle null properly — put down the exclamation mark
+
+The non-null assertion `value!` tells the compiler "trust me" and generates zero runtime protection. Every `!` I wrote early on was a bet; a few lost. My replacements, in order of preference:
+
+```ts
+// 1. Narrow with a check (best)
+if (!user) return; useUser(user);
+
+// 2. Optional chaining + fallback at the boundary
+const city = user?.address?.city ?? "Unknown";
+
+// 3. Fail fast with a descriptive error
+function requireUser(u: User | undefined): User {
+  if (!u) throw new Error("Expected user to be loaded");
+  return u;
+}
+```
+
+Assertions still have one legitimate home: proving to the compiler something it cannot infer but you have genuinely guaranteed, ideally wrapped in a named helper like `requireUser` so the assumption is searchable.
+
+## What I learned
+
+Strict mode is not a punishment setting; each flag corresponds to a class of runtime bug I have personally shipped. Enabling it incrementally — null checks early, index access last, assertions replaced by narrowing — turns a scary migration into a sequence of small, reviewable fixes. The code that survives strict mode is not just better typed; it is code whose assumptions about missing values are written down where the compiler can defend them.

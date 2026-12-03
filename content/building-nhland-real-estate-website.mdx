@@ -1,0 +1,65 @@
+---
+title: "What I Learned Building a Real-Estate Website"
+publishedAt: "2026-10-12"
+author: "Trần Anh Tuấn"
+summary: "Building NHLand, a real-estate website for the Vietnamese market, taught me that mobile needs its own design rather than a squeezed desktop layout, and that real phone screenshots are the only honest feedback loop."
+image: "https://www.naqshaghar.pk/assets/img/v13-projects/faisalabad-park-corporate-tower-017/01-exterior.webp"
+---
+
+# What I Learned Building a Real-Estate Website
+
+## A website where the phone is the storefront
+
+NHLand is a real-estate website for the Vietnamese market: property listings with photo galleries, prices, and direct contact with the agent. Before writing any code I already knew one fact about the audience — almost every visitor would arrive on a phone, often from a Zalo or Facebook link, and would decide within seconds whether to call or leave. The site exists to produce phone calls and Zalo chats, not page views. Everything below follows from that.
+
+## The big lesson: mobile is a separate design, not a smaller desktop
+
+My first version did what most responsive projects do: one layout, squeezed with breakpoints. On my monitor it looked fine. Then I opened it on an actual phone and everything was simply too big — oversized cards, huge photos, a footer that scrolled forever. I reduced sizes once and sent it back; the verdict from real phone screenshots was still "too big". That forced the real conclusion: the phone experience had to be *designed separately*, with its own proportions, not derived from the desktop one.
+
+The separate mobile design I ended up with:
+
+- **A 15px base font size** on mobile, so text and spacing scale down proportionally instead of inheriting desktop sizes.
+- **Horizontal listing cards** — a thumbnail on the left, price and key details on the right — instead of full-width vertical cards. A buyer can scan far more listings per scroll.
+- **A swipeable photo gallery with position dots**, so visitors flip through a property's photos with their thumb and always know which photo they are on.
+- **A floating Zalo button plus a fixed call bar** at the bottom, because on this market Zalo is where deals actually start; the contact action must never be more than zero scrolls away.
+- **A two-column mobile footer**, compressing links into half the height instead of one long single column.
+
+Desktop kept its vertical cards and large gallery — the two layouts share data and components where sensible, but their presentation layers are deliberately different.
+
+## Animation with Motion: tasteful, and in service of the listing
+
+I used the Motion library for animation, most visibly a 3D swivel effect on property cards: as a card enters or is interacted with, it rotates slightly in 3D, like turning a physical card to catch the light:
+
+```tsx
+import { motion } from "motion/react";
+
+export function ListingCard({ listing }: { listing: Listing }) {
+  return (
+    <motion.article
+      initial={{ opacity: 0, rotateY: -18, y: 24 }}
+      whileInView={{ opacity: 1, rotateY: 0, y: 0 }}
+      viewport={{ once: true, margin: "-40px" }}
+      transition={{ duration: 0.55, ease: "easeOut" }}
+      style={{ transformPerspective: 900 }}
+    >
+      {/* photo, price, area, address */}
+    </motion.article>
+  );
+}
+```
+
+Two rules kept the animation honest: it triggers once per card (`viewport once`), so scrolling back and forth never replays effects annoyingly, and it never delays content — text is readable even before the motion finishes. Animation that makes a buyer wait is decoration working against the business.
+
+## The workflow: iterate on real phone screenshots
+
+The process lesson was as valuable as the design one. Every round of changes was judged from screenshots taken on the user's own phone, not from my desktop browser's device emulator. The emulator had told me the layout was fine; the phone disagreed, twice. Screen size, browser chrome, font rendering, and thumb reach all differ in ways an emulator politely hides.
+
+So my loop became: change one thing, deploy, look at real phone screenshots, and take the verdict at face value. When the feedback was "still too big", the correct response was to tighten the design again — not to explain why it should be acceptable. The person holding the phone is the ground truth for a phone-first product.
+
+## Smaller lessons along the way
+
+Real contact details belong in the site from the start — a listing site with a placeholder phone number is a demo, not a product. Prices and areas must be formatted the way local buyers expect, or trust drops before the first call. And performance on mid-range Android phones matters more than any visual flourish: every heavy effect had to justify itself against load time on a real device.
+
+## Key takeaways
+
+Design mobile as its own product when mobile is your market: separate base sizes, horizontal cards, thumb-friendly galleries, and permanently visible contact actions. Use animation sparingly and purposefully — Motion's 3D swivel made listings feel alive without slowing anyone down. And above all, close the loop with real devices: screenshots from an actual phone caught what emulators and my own eyes missed, and iterating in rounds on that feedback is what turned NHLand from "technically responsive" into a site that actually fits in a buyer's hand.

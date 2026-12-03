@@ -1,0 +1,126 @@
+---
+title: "REST API Design Mistakes I Have Made"
+publishedAt: "2026-08-10"
+author: "Trần Anh Tuấn"
+summary: "Six REST API mistakes from my own projects — verbs in URLs, 200 for every error, no pagination, missing validation, leaking database structure, and no versioning — each with the fix I use now."
+image: "https://nyksora.com/_next/image?url=%2Fheroes%2Fservices%2Fapi-entegrasyon.webp&w=1200&q=75&dpl=dpl_Td5WxrKZPBCpwenDFqA3pxc6uX2Q"
+---
+
+# REST API Design Mistakes I Have Made
+
+## Every mistake below shipped to production
+
+None of these mistakes broke the server. The API "worked" — my own frontend consumed it happily. The damage appeared later, when someone else (often future me) tried to integrate, debug, or extend it. I am writing them down because each one taught me a rule I now apply by default.
+
+## Mistake 1: Verbs in the URL
+
+My first endpoints looked like RPC dressed up as REST:
+
+```
+POST /getProducts
+POST /createOrder
+GET  /deleteUser?id=7
+```
+
+URLs should name resources (nouns); the HTTP method is the verb. The fix also made the API predictable — clients can guess endpoints instead of reading my notes:
+
+```
+GET    /products        # list
+POST   /orders          # create
+DELETE /users/7         # remove
+```
+
+The `GET /deleteUser` version was worse than ugly: a destructive action on a safe method can be triggered by crawlers, prefetchers, or a shared link.
+
+## Mistake 2: Returning 200 for every error
+
+I used to return HTTP 200 with an error buried in the body:
+
+```json
+HTTP/1.1 200 OK
+{ "success": false, "message": "Product not found" }
+```
+
+Monitoring tools saw a healthy API, clients had to parse the body to detect failure, and caching layers happily stored errors. Now the status code tells the truth, and the body adds detail in a consistent shape:
+
+```json
+HTTP/1.1 404 Not Found
+{
+  "error": {
+    "code": "PRODUCT_NOT_FOUND",
+    "message": "No product with id 42"
+  }
+}
+```
+
+My working set: `400` for malformed input, `401`/`403` for auth problems, `404` for missing resources, `409` for conflicts, `422` for validation failures, and `500` only for genuine server faults.
+
+## Mistake 3: No pagination
+
+`GET /products` returned the entire table. With 50 rows nobody noticed; with 50,000 the response took seconds and occasionally timed out. I added cursor-friendly, boring pagination:
+
+```
+GET /products?page=2&limit=20
+```
+
+```json
+{
+  "data": [ ... ],
+  "pagination": { "page": 2, "limit": 20, "total": 1340, "totalPages": 67 }
+}
+```
+
+I also cap `limit` server-side (max 100) so a client cannot request the whole database in one call, intentionally or not.
+
+## Mistake 4: Trusting the request body
+
+Early on, my create endpoint accepted whatever JSON arrived and passed it to the database layer. Negative prices, missing names, and strings where numbers belonged all became production data. Now every write endpoint validates before touching the database, ideally with a schema:
+
+```ts
+const CreateProduct = z.object({
+  name: z.string().min(1).max(120),
+  price: z.number().int().positive(),
+});
+
+app.post("/products", (req, res) => {
+  const parsed = CreateProduct.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(422).json({ error: { code: "VALIDATION_FAILED",
+      message: "Invalid product", details: parsed.error.flatten() } });
+  }
+  // parsed.data is now trustworthy
+});
+```
+
+Validation is not just security; it converts corrupt data into clear, immediate 422s at the boundary.
+
+## Mistake 5: Leaking the database through responses
+
+I returned ORM rows directly, so my API exposed internal columns, naming conventions, and fields clients should never depend on:
+
+```json
+{ "prod_id": 42, "prod_nm": "...", "cost_price": 80000, "deleted_flag": 0 }
+```
+
+Besides leaking my wholesale `cost_price`, this couples clients to my schema: renaming a column becomes a breaking API change. Now I map every entity to an explicit response DTO:
+
+```json
+{ "id": 42, "name": "...", "price": 120000 }
+```
+
+The database can evolve freely; the contract stays stable.
+
+## Mistake 6: No versioning strategy
+
+When I finally needed to change a response shape, every existing client broke at once because there was only "the API". I now version from day one with a URL prefix — unfashionable, but explicit and trivially routable:
+
+```
+GET /v1/products
+GET /v2/products
+```
+
+Old versions keep running until clients migrate, and deprecations become a managed process instead of an outage.
+
+## What I learned
+
+Good API design is mostly empathy for the caller: predictable URLs, honest status codes, bounded responses, validated input, a contract decoupled from the database, and room to evolve through versions. I did not learn these from a style guide — I learned each one by breaking something and fixing it. Writing them here is my way of only paying that tuition once.
